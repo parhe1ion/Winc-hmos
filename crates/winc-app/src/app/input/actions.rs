@@ -950,6 +950,7 @@ impl App {
         match action {
             Action::NewWindow
             | Action::Restart
+            | Action::ToggleFullScreen
             | Action::MoveToNewWindow
             | Action::CopyToNewWindow
             | Action::OpenProject

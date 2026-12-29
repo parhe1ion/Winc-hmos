@@ -265,6 +265,24 @@ fn delete_from_the_tree_closes_clean_tabs_and_keeps_dirty_ones() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_tab_menu_keeps_splits_but_disables_new_windows() {
+    let mut app = blank_app(false);
+    app.new_file();
+    let id = app.editor.active().unwrap().id;
+    for embedded in [false, true] {
+        app.host = embedded.then(Default::default);
+        app.open_context_menu(MenuTarget::Tab(id), (20.0, 20.0));
+        let items = menu_commands(&app);
+        assert!(items.contains(&(MenuCommand::MoveToNewWindow, !embedded)));
+        assert!(items.contains(&(MenuCommand::CopyToNewWindow, !embedded)));
+        assert!(items.contains(&(MenuCommand::SplitRight, true)));
+        assert_eq!(app.action_available(Action::ToggleFullScreen), !embedded);
+        app.overlays.context_menu = None;
+    }
+}
+
 /// 标签菜单的「保存」写右键点击的标签，不切换活动标签；点在多选的标签上时保存选中的各个。
 #[test]
 fn the_tab_menu_saves_the_clicked_tab_or_the_selection() {

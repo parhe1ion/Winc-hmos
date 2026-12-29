@@ -669,7 +669,9 @@ impl App {
                 let path = doc.path.as_deref();
                 let targets: Vec<_> = self.tab_targets(index).collect();
                 let selected = || targets.iter().map(|&i| &docs[i]);
-                let movable = selected().all(crate::app::workspace::tab_windows::movable);
+                // 右键点中的标签可能没有激活，按窗口能力和菜单实际选中的文档判断。
+                let movable = self.action_available(Action::NewWindow)
+                    && selected().all(crate::app::workspace::tab_windows::movable);
                 let savable = |doc: &winc_editor::Document| {
                     !doc.terminal
                         && (self.editable_page(doc.id)

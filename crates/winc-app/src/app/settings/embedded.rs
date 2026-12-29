@@ -16,6 +16,7 @@ impl App {
         config.telemetry_enabled = Some(false);
         config.update_auto_check = Some(false);
         config.open_files_in_new_window = Some(false);
+        config.ui_native_title_bar = Some(true);
         config.markdown_remote_images = Some(false);
     }
 
@@ -33,6 +34,7 @@ impl App {
                     | Setting::Telemetry
                     | Setting::CheckUpdates
                     | Setting::OpenFilesInNewWindow
+                    | Setting::SystemTitleBar
                     | Setting::RemoteImages
             )
         {
@@ -79,6 +81,7 @@ mod tests {
             telemetry_enabled: Some(true),
             update_auto_check: Some(true),
             open_files_in_new_window: Some(true),
+            ui_native_title_bar: Some(false),
             markdown_remote_images: Some(true),
             format_on_save: Some(true),
             theme: Some(ThemeChoice::Light),
@@ -98,8 +101,19 @@ mod tests {
         }
         assert_eq!(app.tool_mode(Setting::LspEnabled), Some(false));
         assert_eq!(app.tool_mode(Setting::DebugEnabled), Some(false));
+        assert!(app.switch_on(Setting::SystemTitleBar));
         assert!(app.switch_on(Setting::FormatOnSave));
         assert!(!app.palette.dark);
+    }
+
+    #[test]
+    fn embedded_title_bar_stays_under_host_control() {
+        let mut app = embedded_app();
+        assert!(app.switch_on(Setting::SystemTitleBar));
+        app.settings_toggle(Setting::SystemTitleBar);
+        assert!(app.switch_on(Setting::SystemTitleBar));
+        assert!(!app.window.controls);
+        assert!(app.overlays.alert.is_some());
     }
 
     #[test]
