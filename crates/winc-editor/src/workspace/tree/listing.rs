@@ -29,6 +29,15 @@ pub struct Listing {
 }
 
 impl Listing {
+    /// 按授权项目的规则列出目录，只显示普通文件和目录，不查询符号链接指向的文件。
+    ///
+    /// # Errors
+    ///
+    /// 目录不存在或没有读取权限时返回文件系统错误。
+    pub fn read_project(self, dir: &Path, rules: &winc_search::Rules) -> io::Result<Vec<DirEntry>> {
+        read_entries(dir, self, rules, false)
+    }
+
     /// 是否查询各项的元数据：显示详情或按修改时间排序时要用。
     pub fn metadata(self) -> bool {
         self.details || self.order == TreeSortOrder::Modified
@@ -110,9 +119,21 @@ pub fn list_dir(dir: &Path) -> io::Result<Vec<DirEntry>> {
 /// 目录不存在或没有读权限时返回对应的 `std::io::Error`。
 pub fn list_dir_with(dir: &Path, listing: Listing) -> io::Result<Vec<DirEntry>> {
     let (_, rules) = winc_search::rules_for(dir);
+    read_entries(dir, listing, &rules, true)
+}
+
+fn read_entries(
+    dir: &Path,
+    listing: Listing,
+    rules: &winc_search::Rules,
+    follow_links: bool,
+) -> io::Result<Vec<DirEntry>> {
     let mut children: Vec<DirEntry> = winc_backend::fs::read_dir(dir)?
         .filter_map(Result::ok)
         .filter_map(|entry| {
+            if !follow_links && !entry.kind.is_file() && !entry.kind.is_dir() {
+                return None;
+            }
             let path = entry.path();
             // 远端的名字在虚拟路径中经过转义（见 `winc_backend::join`）：显示、排序和排除规则都按
             // 远端的写法。

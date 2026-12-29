@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use ignore::WalkBuilder;
 
-use crate::exclude::{excluded, rules_for};
+use crate::exclude::{Rules, excluded, rules_for};
 
 /// 返回遍历工作区目录的配置，快速打开的文件索引和全局搜索共用，两者看到的文件相同。
 ///
@@ -21,29 +21,77 @@ use crate::exclude::{excluded, rules_for};
 /// 在版本库内时 `.gitignore` 只到版本库的根目录为止，与 Git 相同，上级目录的规则不影响版本库。
 /// 不在版本库内时 `.gitignore` 同样生效：下载的源码包也不会列出 `node_modules` 这类目录。
 pub fn walker(dir: &Path) -> WalkBuilder {
-    build_walker(dir, false)
+    build_walker(dir, false, None)
+}
+
+/// 目录来自系统授权的规范路径。后台任务启动时重新核对，避免把后来替换成链接的目录当作根目录。
+///
+/// `ignore` 自行加载各级忽略文件。遇到指向其他位置的忽略文件时跳过该目录。
+pub fn can_scan_project_dir(dir: &Path) -> bool {
+    // 根目录拼接空相对路径后会有尾部分隔符，保留它会使 symlink_metadata 跟随最后一级链接。
+    let dir = dir.components().as_path();
+    dir.ancestors()
+        .all(|path| !winc_backend::fs::is_symlink(path))
+        && [".ignore", ".gitignore"].iter().all(|name| {
+            match winc_backend::fs::symlink_metadata(dir.join(name)) {
+                Ok(metadata) => metadata.is_file(),
+                Err(error) => winc_backend::fs::is_absent(&error),
+            }
+        })
+}
+
+/// 目录遍历和逐级建立匹配器共用的配置。传入项目规则时只收录授权目录下的普通文件。
+pub fn walker_with_rules(
+    dir: &Path,
+    project: Option<&Rules>,
+    ignored: bool,
+) -> Option<WalkBuilder> {
+    if project.is_some() && !can_scan_project_dir(dir) {
+        return None;
+    }
+    let mut builder = build_walker(dir, false, project);
+    if ignored {
+        return Some(ignore_nothing(builder));
+    }
+    // 工作树的 .git 文件可能指定项目外的 gitdir，只使用项目自身目录中的排除配置。
+    if project.is_some() {
+        let info = dir.join(".git/info");
+        let exclude = info.join("exclude");
+        if !winc_backend::fs::is_symlink(dir.join(".git"))
+            && !winc_backend::fs::is_symlink(&info)
+            && winc_backend::fs::symlink_metadata(&exclude).is_ok_and(|m| m.is_file())
+        {
+            builder.current_dir(dir).add_ignore(exclude);
+        }
+    }
+    Some(builder)
 }
 
 /// 文件树只按名称隐藏点文件，不受系统隐藏属性或忽略规则中的例外影响。
-fn build_walker(dir: &Path, hide_hidden: bool) -> WalkBuilder {
+fn build_walker(dir: &Path, hide_hidden: bool, project: Option<&Rules>) -> WalkBuilder {
     let mut builder = WalkBuilder::new(dir);
     let root = dir.to_path_buf();
-    let (_, rules) = rules_for(dir);
+    let unrestricted = project.is_none();
+    let rules = project.cloned().unwrap_or_else(|| rules_for(dir).1);
     builder
         .hidden(false)
-        .parents(true)
+        .parents(unrestricted)
         .ignore(true)
         .git_ignore(true)
-        .git_global(true)
-        .git_exclude(true)
-        .require_git(in_repository(dir))
-        .follow_links(true)
+        .git_global(unrestricted)
+        .git_exclude(unrestricted)
+        .require_git(unrestricted && in_repository(dir))
+        .follow_links(unrestricted)
         .filter_entry(move |entry| {
+            if !unrestricted && entry.path_is_symlink() {
+                return false;
+            }
             if hide_hidden && entry.file_name().as_encoded_bytes().starts_with(b".") {
                 return false;
             }
             let dir = entry.file_type().is_some_and(|kind| kind.is_dir());
             !rules.excludes(entry.path(), dir)
+                && (unrestricted || !dir || can_scan_project_dir(entry.path()))
                 && !(dir && entry.path_is_symlink() && is_symlink_cycle(&root, entry.path()))
         });
     builder
@@ -51,7 +99,10 @@ fn build_walker(dir: &Path, hide_hidden: bool) -> WalkBuilder {
 
 /// 同 [`walker`]，但不遵守忽略规则，只跳过排除的条目。
 pub fn walker_with_ignored(dir: &Path) -> WalkBuilder {
-    let mut builder = walker(dir);
+    ignore_nothing(walker(dir))
+}
+
+fn ignore_nothing(mut builder: WalkBuilder) -> WalkBuilder {
     builder
         .parents(false)
         .ignore(false)
@@ -84,16 +135,29 @@ pub const MATCHER_DIRS: usize = 1024;
 /// 快速打开和搜索视其为另一个根目录。只列出不被忽略的目录，不进入被忽略的目录，也不读文件；
 /// 嵌套版本库之中再嵌套的一并找出。`cancel` 置位时提前返回，结果不全。
 pub fn nested_repositories(dir: &Path, cancel: &AtomicBool) -> Vec<PathBuf> {
-    repositories_within(dir, None, cancel)
+    repositories_within(dir, None, cancel, None)
 }
 
 /// 同 [`nested_repositories`]，`dir` 之下只看到第 `layers` 层（为 `None` 时不限）；找到的嵌套
 /// 版本库内部不受层数限制。
-fn repositories_within(dir: &Path, layers: Option<usize>, cancel: &AtomicBool) -> Vec<PathBuf> {
+pub(crate) fn repositories_within(
+    dir: &Path,
+    layers: Option<usize>,
+    cancel: &AtomicBool,
+    project: Option<&Rules>,
+) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut roots = vec![dir.to_path_buf()];
     while let Some(root) = roots.pop() {
-        let fresh = || walker(&root).build_matchers().into_iter().next();
+        if project.is_some() && !can_scan_project_dir(&root) {
+            continue;
+        }
+        let fresh = || {
+            walker_with_rules(&root, project, false)?
+                .build_matchers()
+                .into_iter()
+                .next()
+        };
         let (mut matcher, mut listed) = (fresh(), 0usize);
         let mut frontier = vec![String::new()];
         while let Some(rel) = frontier.pop() {
@@ -104,17 +168,22 @@ fn repositories_within(dir: &Path, layers: Option<usize>, cancel: &AtomicBool) -
             if listed.is_multiple_of(MATCHER_DIRS) {
                 matcher = fresh();
             }
-            let Ok(entries) = winc_backend::fs::read_dir(root.join(&rel)) else {
+            let parent = root.join(&rel);
+            if project.is_some() && !rel.is_empty() && !can_scan_project_dir(&parent) {
+                continue;
+            }
+            let Ok(entries) = winc_backend::fs::read_dir(&parent) else {
                 continue;
             };
-            let parent = root.join(&rel);
-            let (_, rules) = rules_for(&parent);
+            let rules = project.cloned().unwrap_or_else(|| rules_for(&parent).1);
             for entry in entries.flatten() {
                 let Some(name) = entry.name.to_str() else {
                     continue;
                 };
                 let is_dir = entry.kind.is_dir()
-                    || entry.kind.is_symlink() && is_listed_dir(entry.kind, &root, &entry.path());
+                    || project.is_none()
+                        && entry.kind.is_symlink()
+                        && is_listed_dir(entry.kind, &root, &entry.path());
                 if !is_dir || rules.excludes_child(&parent, name, true) {
                     continue;
                 }
@@ -331,7 +400,7 @@ pub fn gather(
     };
     let within = layers.map(|layers| layers - depth);
     walk_into(root, &base, within, (files, dirs), cancel);
-    for nested in repositories_within(&base, within, cancel) {
+    for nested in repositories_within(&base, within, cancel, None) {
         walk_into(root, &nested, None, (files, dirs), cancel);
     }
 }
@@ -440,7 +509,7 @@ pub fn descend_folders<'a>(
 ) -> (Vec<PathBuf>, bool) {
     let (mut found, mut seen) = (Vec::new(), 0);
     for folder in folders {
-        let mut walk = build_walker(folder, hide_hidden);
+        let mut walk = build_walker(folder, hide_hidden, None);
         walk.follow_links(false);
         walk.sort_by_file_name(|a, b| a.cmp(b));
         for item in walk.build().filter_map(Result::ok) {

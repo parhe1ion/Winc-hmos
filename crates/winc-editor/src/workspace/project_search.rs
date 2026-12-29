@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, atomic::Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use ropey::Rope;
-use winc_search::{Budget, Filter, Matcher, Searcher};
+use winc_search::{Budget, Filter, Matcher, Rules, Searcher};
 pub use winc_search::{LineMatch, MAX_THREADS, Query};
 
 use crate::document::{Document, DocumentId};
@@ -92,7 +92,7 @@ pub fn untitled_id(path: &Path) -> Option<DocumentId> {
 /// 一次搜索的范围（见 [`ProjectSearch::begin`]）。
 enum Mode {
     /// 根目录和附加目录下的全部文件。
-    Tree,
+    Tree(Option<Rules>),
     /// 根目录和附加目录下的依赖目录。
     Dependencies,
     /// 打开的文件（路径）和未命名的文档。
@@ -225,7 +225,20 @@ impl ProjectSearch {
         dirty: Vec<(PathBuf, Rope)>,
         wake: impl Fn() + Send + Sync + 'static,
     ) {
-        self.begin(root, query, dirty, Arc::new(wake), Mode::Tree);
+        self.begin(root, query, dirty, Arc::new(wake), Mode::Tree(None));
+    }
+
+    /// 只搜索系统授权的本机项目。规则随这次搜索传递，不跟随符号链接。
+    pub fn start_project(
+        &mut self,
+        root: &Path,
+        rules: Rules,
+        query: &Query,
+        dirty: Vec<(PathBuf, Rope)>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) {
+        self.extra.clear();
+        self.begin(root, query, dirty, Arc::new(wake), Mode::Tree(Some(rules)));
     }
 
     /// 和 [`Self::start`] 一样，但只搜索打开的文件：`files` 是有路径的文档，有未保存修改时
@@ -321,7 +334,7 @@ impl ProjectSearch {
         self.wake = Some(wake);
         let source = match mode {
             Mode::Dependencies => Source::Dependencies,
-            Mode::Tree => Source::Tree(filter, query.include_ignored),
+            Mode::Tree(rules) => Source::Tree(filter, query.include_ignored, rules),
             Mode::Open(files, mut untitled) => {
                 let files = files
                     .into_iter()

@@ -1,0 +1,8 @@
+{
+  "common": {},
+  "2in1": {
+    "numKeyOptions": {
+      "autoConsumeNumKeysAndInsert": true
+    }
+  }
+}

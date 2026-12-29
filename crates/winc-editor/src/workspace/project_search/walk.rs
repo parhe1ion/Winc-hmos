@@ -69,7 +69,7 @@ impl ProjectSearch {
 pub(super) enum Source {
     /// 遍历根目录和附加目录下的全部文件，按「包含」「排除」过滤（整体搜索）；第二项为是否也
     /// 搜索被忽略的文件。
-    Tree(Filter, bool),
+    Tree(Filter, bool, Option<Rules>),
     /// 只搜索这些文件（重新搜索一批文件）。
     Files(Vec<PathBuf>),
     /// 只搜索打开的文件和未命名的文档（整体搜索，见 [`ProjectSearch::start_in_open`]）。
@@ -145,7 +145,7 @@ impl Walk {
             .cloned()
             .partition(|dir| !winc_backend::is_remote(dir));
         let (scope, requests) = match &self.source {
-            Source::Tree(filter, ignored) => (
+            Source::Tree(filter, ignored, _) => (
                 Scope::Tree {
                     dirs: local,
                     filter: filter.clone(),
@@ -181,9 +181,19 @@ impl Walk {
             for request in &requests {
                 threads.spawn(|| self.search_remote(request, sender));
             }
-            let paths = scope.paths(self.run.budget.stop_flag());
+            let project = match &self.source {
+                Source::Tree(_, _, rules) => rules.as_ref(),
+                _ => None,
+            };
+            let paths = scope.paths_with_rules(self.run.budget.stop_flag(), project);
             winc_search::search_parallel(paths, &self.matcher, &self.run.budget, {
                 |searcher, path| {
+                    // 待搜索的路径可以在队列中停留一段时间，文件或其父目录可能已被替换成链接。
+                    if project.is_some()
+                        && !winc_config::files::canonicalize(path).is_ok_and(|real| real == path)
+                    {
+                        return ControlFlow::Continue(());
+                    }
                     let found = match self.dirty_rope(path) {
                         Some(rope) => searcher.text(rope).map(|matches| (matches, false)),
                         None => searcher.file(path),

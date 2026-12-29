@@ -1,6 +1,6 @@
 [package]
 name = "winc-ohos"
-description = "鸿蒙 PC 原型：用 CPUI 离屏绘制只读的 Rust 源码。"
+description = "鸿蒙 PC 编辑器：文档会话、工作区、输入与 CPUI 渲染。"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
@@ -12,9 +12,23 @@ homepage.workspace = true
 crate-type = ["staticlib"]
 
 [dependencies]
+winc-grid.workspace = true
 cpui-render.workspace = true
+winc-config.workspace = true
+winc-core.workspace = true
+winc-editor.workspace = true
+winc-backend.workspace = true
+winc-search.workspace = true
 winc-syntax.workspace = true
+winc-i18n.workspace = true
+ropey.workspace = true
+unicode-segmentation.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 winc-theme.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

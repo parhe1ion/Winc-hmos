@@ -1,288 +1,478 @@
-//! 在鸿蒙 PC 的单个 `XComponent` 上显示 Winc 源码。文档和 CPUI 缓存留在 UI 线程。
+//! Winc 鸿蒙 PC 前端。文档属于 UI 线程上的会话，窗口销毁只释放 CPUI 像素缓冲区和字形缓存。
+
+mod disk;
+mod find;
+mod input;
+mod project;
+mod recovery;
+mod view;
+
+#[cfg(test)]
+mod tests;
 
 use std::cell::RefCell;
+use std::ffi::{CString, c_char};
 use std::ptr;
 
-use cpui_render::{Font, FontSet, Frame, Rect, Renderer};
-use winc_syntax::{Token, TokenKind, detect, highlight_block};
-use winc_theme::LIGHT as THEME;
+use serde::{Deserialize, Serialize};
+use winc_core::Lines;
+use winc_editor::{Command, Document, DocumentId, Editor, encoding};
+
+use disk::{Disk,Grant};
+use recovery::Recovery;
+use input::{Composition, Surrounding};
+use view::{Caret, Pointer, View};
 
 const SOURCE: &str = include_str!("../../winc-core/src/editing/selection.rs");
-const TOP: f32 = 49.0;
-const ROW: f32 = 24.0;
-const STATUS: f32 = 30.0;
-const CODE_X: f32 = 68.0;
-const MONO: Font = Font::mono(15.0);
 
-struct Preview {
-    rows: Vec<(&'static str, Vec<Token>)>,
-    first: usize,
-    selected: usize,
-    renderer: Option<Renderer>,
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+enum Event {
+    State,
+    Boot { folder: std::path::PathBuf },
+    Restore { grants: Vec<Grant> },
+    Checkpoint { #[serde(default)] wait: bool },
+    Folder { grant: Grant },
+    Open { grant: Grant },
+    Save { id: u64, destination: Option<Grant> },
+    Forget,
+    Find { text:String, #[serde(default)] backwards:bool },
+    Browse { mode:String, #[serde(default)] text:String, #[serde(default)] offset:usize },
+    Pick { path:String, location:Option<disk::Match> },
+    Poll,
+    New,
+    Activate {
+        id: u64,
+    },
+    Close {
+        id: u64,
+        #[serde(default)]
+        discard: bool,
+    },
+    Edit {
+        name: String,
+        #[serde(default)]
+        word: bool,
+        #[serde(default)]
+        extend: bool,
+    },
+    Input {
+        text: String,
+    },
+    Preview {
+        text: String,
+        start: i32,
+        end: i32,
+    },
+    Cancel,
+    Finish,
+    Select {
+        start: usize,
+        end: usize,
+    },
+    Delete {
+        left: bool,
+        length: usize,
+    },
+    Copy,
+    Cut {
+        guard: String,
+    },
+    Paste {
+        guard: String,
+        text: String,
+    },
+    Scroll {
+        lines: f64,
+        #[serde(default)]
+        cells: f32,
+    },
+    Pointer {
+        #[serde(flatten)]
+        event: Pointer,
+    },
+    Theme {
+        dark: bool,
+    },
+    Zoom {
+        font: f32,
+    },
 }
 
-impl Preview {
-    fn new() -> Self {
-        let tokens = highlight_block(detect("selection.rs"), SOURCE);
-        let rows = SOURCE.lines().zip(tokens).collect();
+#[derive(Serialize)]
+struct Tab {
+    id: u64,
+    title: String,
+    path: String,
+    dirty: bool,
+    readonly: bool,
+    pending: bool,
+}
+
+#[derive(Serialize)]
+struct State {
+    tabs: Vec<Tab>,
+    root: String,
+    page: Option<project::Page>,
+    busy: bool,
+    progress: Option<f32>,
+    elapsed: u64,
+    saved: Option<u64>,
+    restore: bool,
+    uris: Vec<String>,
+    grants: usize,
+    active: u64,
+    line: usize,
+    column: usize,
+    count: usize,
+    language: &'static str,
+    encoding: &'static str,
+    ending: &'static str,
+    caret: Caret,
+    ime: Surrounding,
+    composing: bool,
+    guard: String,
+    dark: bool,
+    font: f32,
+    clipboard: String,
+    error: String,
+}
+
+struct Session {
+    editor: Editor,
+    disk: Disk,
+    recovery: Option<Recovery>,
+    uris: Vec<String>,
+    project: project::Project,
+    page: Option<project::Page>,
+    view: View,
+    ime: Composition,
+    font: f32,
+    clipboard: String,
+    error: String,
+    json: CString,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        let mut editor = Editor::default();
+        editor.set_align_columns(false);
+        editor.set_render_controls(false);
+        editor.open_untitled_with("selection.rs", SOURCE);
+        editor.choose_active_language(winc_syntax::detect("selection.rs"));
         Self {
-            rows,
-            first: 0,
-            selected: 8,
-            renderer: None,
+            editor,
+            disk: Disk::default(),
+            recovery: None,
+            uris: Vec::new(),
+            project: project::Project::default(),
+            page: None,
+            view: View::default(),
+            ime: Composition::default(),
+            font: 15.0,
+            clipboard: String::new(),
+            error: String::new(),
+            json: CString::default(),
         }
     }
+}
 
-    fn render(
-        &mut self,
-        width: u32,
-        height: u32,
-        density: f32,
-        scroll: i32,
-        click: f32,
-    ) -> Option<*const u32> {
-        let size = self
-            .renderer
-            .as_ref()
-            .and_then(Renderer::snapshot)
-            .map(|s| (s.width, s.height));
-        if size != Some((width, height)) {
-            // 先按物理尺寸分配，避免非整数缩放导致离屏缓冲区少一列。
-            self.renderer = Some(
-                Renderer::offscreen_with(
-                    width as f32,
-                    height as f32,
-                    1.0,
-                    THEME.frame_bg,
-                    &fonts(),
-                )
-                .ok()?,
-            );
-        }
-        let renderer = self.renderer.as_mut()?;
-        renderer.set_zoom(density);
-        let (w, h) = renderer.logical_size();
-        let visible = ((h - TOP - STATUS) / ROW).floor().max(1.0) as usize;
-        self.first = self
-            .first
-            .saturating_add_signed(scroll as isize)
-            .min(self.rows.len().saturating_sub(visible));
-        if (TOP..TOP + visible as f32 * ROW).contains(&click) {
-            let index = self.first + ((click - TOP) / ROW) as usize;
-            if index < self.rows.len() {
-                self.selected = index;
-            }
-        }
-        let first = self.first;
-        let selected = self.selected;
-        let rows = &self.rows;
-        let ok = renderer.draw(|frame| {
-            let bounds = frame.bounds();
-            let ui = Font::ui(13.0);
-            frame.rounded(Rect::new(12.0, 7.0, 121.0, 29.0), 7.0, THEME.tab_fill);
-            frame.text(
-                ui.bold(),
-                (31.0, 26.0),
-                "selection.rs",
-                THEME.accent,
-                bounds,
-            );
-            if w > 430.0 {
-                frame.text(
-                    ui,
-                    (150.0, 26.0),
-                    "crates  /  winc-core  /  src  /  editing",
-                    THEME.text_muted,
-                    bounds,
-                );
-            }
-            let body = Rect::new(8.0, TOP - 7.0, w - 16.0, h - STATUS - TOP + 7.0);
-            frame.rounded(body, 9.0, THEME.editor_bg);
-            let clip = body.inset(4.0, 4.0);
-            for (i, (line, tokens)) in rows.iter().enumerate().skip(first).take(visible) {
-                let y = TOP + (i - first) as f32 * ROW;
-                if i == selected {
-                    frame.rect_clipped(
-                        Rect::new(12.0, y, w - 24.0, ROW),
-                        0.0,
-                        THEME.current_line,
-                        clip,
-                    );
-                    let len = frame.measure(MONO, line);
-                    frame.rect_clipped(Rect::new(CODE_X, y, len, ROW), 0.0, THEME.selection, clip);
-                    frame.rect_clipped(
-                        Rect::new(CODE_X + len, y + 2.0, 1.5, ROW - 4.0),
-                        0.0,
-                        THEME.caret,
-                        clip,
-                    );
-                }
-                let ink = if i == selected {
-                    THEME.gutter_text_current
+fn guard(doc: &Document) -> String {
+    format!(
+        "{}/{}/{}/{}",
+        doc.id.0, doc.revision, doc.selection.anchor, doc.selection.head
+    )
+}
+
+fn check_guard(doc: &Document, expected: &str) -> Result<(), String> {
+    if guard(doc) == expected {
+        Ok(())
+    } else {
+        Err("文档或选区已变化，请重新操作".into())
+    }
+}
+
+impl Session {
+    fn index(&self, id: u64) -> Result<usize, String> {
+        self.editor
+            .index_of(DocumentId(id))
+            .ok_or_else(|| "标签已关闭".into())
+    }
+
+    fn state(&mut self) -> Option<State> {
+        let doc = self.editor.active()?;
+        let tab = self.editor.active_tab_width();
+        let (line, col) = doc.text().pos_to_line_col(doc.selection.head);
+        let tabs = self
+            .editor
+            .tabs()
+            .iter()
+            .map(|d| Tab {
+                id: d.id.0,
+                title: d.name().into_owned(),
+                path: d
+                    .path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                dirty: if d.in_provisional() {
+                    d.was_dirty()
                 } else {
-                    THEME.gutter_text
+                    d.is_dirty()
+                },
+                readonly: d.readonly_reason().is_some(),
+                pending: d.is_pending(),
+            })
+            .collect();
+        Some(State {
+            tabs,
+            root:self.project.root().map(|p|p.to_string_lossy().into_owned()).unwrap_or_default(),
+            page:self.page.take(),
+            busy:self.disk.busy(),
+            progress:self.disk.progress(doc.id),
+            elapsed:std::mem::take(&mut self.disk.elapsed),
+            saved:self.disk.saved.take(),
+            restore:self.recovery.as_ref().is_some_and(Recovery::restoring),
+            uris:std::mem::take(&mut self.uris),
+            grants:self.disk.grants.len(),
+            active: doc.id.0,
+            line: line + 1,
+            column: col + 1,
+            count: doc.text().line_count(),
+            language: doc.highlighter.language().name,
+            encoding: encoding::label(doc.encoding),
+            ending: doc.line_ending.label(),
+            caret: self.view.layout.caret(doc, tab),
+            ime: Surrounding::new(doc),
+            composing: doc.in_provisional(),
+            guard: guard(doc),
+            dark: self.view.dark,
+            font: self.font,
+            clipboard: std::mem::take(&mut self.clipboard),
+            error: std::mem::take(&mut self.error),
+        })
+    }
+
+    fn draw(&mut self, width: u32, height: u32, density: f32) -> Option<*const u32> {
+        let tab = self.editor.active_tab_width();
+        let doc = self.editor.active_mut()?;
+        self.view.draw(
+            doc,
+            tab,
+            self.ime.range(doc),
+            (width, height),
+            density,
+            self.font,
+        )
+    }
+
+    fn handle(&mut self, event: Event) -> Result<bool, String> {
+        let layout = self.view.layout;
+        let tab = self.editor.active_tab_width();
+        let doc = self.editor.active_mut().ok_or("没有打开的文档")?;
+        if !matches!(
+            event,
+            Event::State
+                | Event::Checkpoint { .. }
+                | Event::Poll
+                | Event::Browse { .. }
+                | Event::Scroll { .. }
+                | Event::Preview { .. }
+                | Event::Input { .. }
+                | Event::Finish
+                | Event::Theme { .. }
+                | Event::Zoom { .. }
+        ) {
+            self.ime.cancel(doc);
+        }
+        match event {
+            Event::State => return Ok(false),
+            Event::Boot { folder } => {
+                if self.recovery.is_none() {
+                    let r = Recovery::open(&folder)?;
+                    self.uris = r.uris();
+                    self.recovery = Some(r);
+                }
+                return Ok(false);
+            }
+            Event::Restore { grants } => { self.restore(grants)?; }
+            Event::Checkpoint { wait } => {
+                self.checkpoint(wait)?;
+                return Ok(false);
+            }
+            Event::Folder { grant } => self.folder(grant)?,
+            Event::Open { grant } => {
+                let path = grant.checked(false,false)?;
+                self.disk.register(grant,false);
+                self.disk.open(&mut self.editor,&path,None,layout)?;
+            }
+            Event::Pick { path,location } => {
+                let path = self.project.resolve(&path)?;
+                self.disk.open(&mut self.editor,&path,location,layout)?;
+            }
+            Event::Save { id,destination } => {
+                self.disk.save(&mut self.editor,id,destination)?;
+                return Ok(false);
+            }
+            Event::Poll => {
+                let result = self.disk.poll(&mut self.editor,layout);
+                self.restore_positions();
+                return result;
+            }
+            Event::Find { text,backwards } => {
+                find::find(doc,&text,backwards)?;
+                layout.reveal(doc,tab);
+            }
+            Event::Forget => { self.forget()?; self.checkpoint(true)?; }
+            Event::Browse { mode,text,offset } => {
+                self.browse(&mode,&text,offset)?;
+                return Ok(false);
+            }
+            Event::New => {
+                self.editor.new_untitled();
+            }
+            Event::Activate { id } => {
+                self.editor.active = Some(self.index(id)?);
+            }
+            Event::Close { id, discard } => {
+                let index = self.index(id)?;
+                if !discard && self.editor.tabs()[index].is_dirty() {
+                    return Err("请先保存修改，或确认放弃更改".into());
+                }
+                self.disk.can_close(DocumentId(id))?;
+                self.editor.close(index);
+                if self.editor.active().is_none() {
+                    self.editor.new_untitled();
+                }
+            }
+            Event::Edit { name, word, extend } => {
+                input::execute(doc, input::command(&name, word, extend)?, layout, tab)?
+            }
+            Event::Input { text } => self.ime.commit(doc, text, layout, tab)?,
+            Event::Preview { text, start, end } => {
+                self.ime.preview(doc, text, start, end, layout, tab)?
+            }
+            Event::Cancel => {}
+            Event::Finish => {
+                if let Some(range) = self.ime.range(doc) {
+                    let text = doc.text().substring(range.start, range.end);
+                    self.ime.commit(doc, text, layout, tab)?;
+                }
+            }
+            Event::Select { start, end } => {
+                let selection = Surrounding::new(doc).selection(doc, start, end);
+                doc.set_primary(selection);
+                layout.reveal(doc, tab);
+            }
+            Event::Delete { left, length } => input::delete(doc, left, length, layout, tab)?,
+            Event::Copy => {
+                let range = if doc.selection.is_empty() {
+                    doc.text().line_span(doc.text().line_of(doc.selection.head))
+                } else {
+                    doc.selection.range()
                 };
-                let number = format!("{:>3}", i + 1);
-                frame.text(Font::mono(13.0), (22.0, y + 17.0), &number, ink, clip);
-                draw_line(frame, line, tokens, y + 17.0, clip);
+                self.clipboard = doc
+                    .text_range(range.start, range.end)
+                    .ok_or("选区过大，无法复制")?;
+                return Ok(false);
             }
-            if visible < rows.len() {
-                let step = (body.h - 16.0) / rows.len() as f32;
-                frame.rounded(
-                    Rect::new(
-                        w - 16.0,
-                        body.y + 8.0 + first as f32 * step,
-                        4.0,
-                        visible as f32 * step,
-                    ),
-                    2.0,
-                    THEME.scrollbar,
-                );
+            Event::Cut { guard } => {
+                check_guard(doc, &guard)?;
+                let cmd = if doc.selection.is_empty() {
+                    Command::DeleteLine
+                } else {
+                    Command::Delete { word: false }
+                };
+                input::execute(doc, cmd, layout, tab)?;
             }
-            let label = format!("CPUI   ·   {width} × {height} px");
-            frame.text(ui, (18.0, h - 10.0), &label, THEME.text_muted, bounds);
-            if w > 500.0 {
-                let info = format!("只读     第 {} 行     UTF-8     Rust", selected + 1);
-                let x = w - 18.0 - frame.measure(ui, &info);
-                frame.text(ui, (x, h - 10.0), &info, THEME.text_muted, bounds);
+            Event::Paste { guard, text } => {
+                check_guard(doc, &guard)?;
+                if !text.is_empty() {
+                    input::execute(doc, Command::Paste(text), layout, tab)?;
+                }
             }
-        });
-        if !ok {
-            return None;
+            Event::Scroll { lines, cells } => {
+                let before = (doc.scroll_line, doc.scroll_x);
+                layout.scroll(doc, lines, cells, tab);
+                return Ok(before != (doc.scroll_line, doc.scroll_x));
+            }
+            Event::Pointer { event } => layout.pointer(doc, tab, &mut self.view.drag, event),
+            Event::Theme { dark } => self.view.dark = dark,
+            Event::Zoom { font } => self.font = font.clamp(10.0, 30.0),
         }
-        Some(renderer.snapshot()?.pixels.as_ptr())
+        Ok(true)
     }
-}
 
-fn draw_line(frame: &mut Frame<'_>, line: &str, tokens: &[Token], baseline: f32, clip: Rect) {
-    // Winc 高亮使用字符下标，CPUI 使用 UTF-8 字节范围。每行只转换一次。
-    let offsets: Vec<_> = line
-        .char_indices()
-        .map(|(i, _)| i)
-        .chain([line.len()])
-        .collect();
-    let mut x = CODE_X;
-    let mut end = 0;
-    let plain = THEME.token(TokenKind::Text);
-    for token in tokens {
-        let start = offsets[token.start];
-        if start > end {
-            x = frame.text_in(MONO, (x, baseline), line, end..start, plain, clip);
+    fn dispatch(&mut self, bytes: &[u8]) -> bool {
+        let event = serde_json::from_slice(bytes).map_err(|e| format!("编辑器请求无效，{e}"));
+        match event.and_then(|e| self.handle(e)) {
+            Ok(redraw) => redraw,
+            Err(error) => {
+                self.error = error;
+                true
+            }
         }
-        end = offsets[token.end];
-        x = frame.text_in(
-            MONO,
-            (x, baseline),
-            line,
-            start..end,
-            THEME.token(token.kind),
-            clip,
-        );
     }
-    if end < line.len() {
-        frame.text_in(MONO, (x, baseline), line, end..line.len(), plain, clip);
-    }
-}
-
-#[cfg(target_env = "ohos")]
-fn fonts() -> FontSet {
-    use cpui_render::FontSpec::Path;
-    let chinese = Path("/system/fonts/HarmonyOS_Sans_SC.ttf".into());
-    let mut fonts = FontSet::default();
-    fonts.mono = vec![
-        Path("/system/fonts/NotoSansMono[wdth,wght].ttf".into()),
-        chinese.clone(),
-    ];
-    fonts.ui = vec![Path("/system/fonts/HarmonyOS_Sans.ttf".into()), chinese];
-    fonts
-}
-
-#[cfg(not(target_env = "ohos"))]
-fn fonts() -> FontSet {
-    FontSet::default()
 }
 
 thread_local! {
-    static VIEW: RefCell<Option<Preview>> = const { RefCell::new(None) };
+    static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
 }
 
-// C++ 在当前 UI 线程上同步复制快照。下次绘制或释放前指针有效。
+fn with_session<T>(f: impl FnOnce(&mut Session) -> T) -> T {
+    SESSION.with_borrow_mut(|s| f(s.get_or_insert_with(Session::default)))
+}
+
+// C++ 在 UI 线程同步复制像素和状态，指针在下次请求相应数据或释放之前有效。
 #[allow(unsafe_code, reason = "向鸿蒙原生窗口导出 C 接口")]
 #[unsafe(no_mangle)]
-extern "C" fn winc_draw(
-    width: u32,
-    height: u32,
-    density: f32,
-    scroll: i32,
-    click: f32,
-) -> *const u32 {
-    // 限制单帧快照为 128 MiB，避免原生窗口异常尺寸导致分配失败。
+extern "C" fn winc_draw(width: u32, height: u32, density: f32) -> *const u32 {
     if width == 0
         || height == 0
         || u64::from(width) * u64::from(height) > 33_554_432
-        || !density.is_finite()
-        || density <= 0.0
+        || !(0.1..=16.0).contains(&density)
     {
         return ptr::null();
     }
-    VIEW.with_borrow_mut(|view| {
-        view.get_or_insert_with(Preview::new)
-            .render(width, height, density, scroll, click)
-            .unwrap_or(ptr::null())
+    with_session(|s| s.draw(width, height, density).unwrap_or(ptr::null()))
+}
+
+#[allow(unsafe_code, reason = "接收 ArkTS 传来的 UTF-8 事件")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn winc_dispatch(data: *const u8, len: usize) -> bool {
+    if data.is_null() || len > isize::MAX as usize {
+        return false;
+    }
+    // SAFETY: C++ 传入当前调用内有效的 std::string 缓冲区，长度是实际写入的 UTF-8 字节数。
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    with_session(|s| s.dispatch(bytes))
+}
+
+#[allow(unsafe_code, reason = "向 ArkTS 返回 UTF-8 状态")]
+#[unsafe(no_mangle)]
+extern "C" fn winc_state() -> *const c_char {
+    with_session(|s| {
+        let Some(state) = s.state() else {
+            return ptr::null();
+        };
+        let Ok(json) = serde_json::to_vec(&state) else {
+            return ptr::null();
+        };
+        let Ok(string) = CString::new(json) else {
+            return ptr::null();
+        };
+        s.json = string;
+        s.json.as_ptr()
     })
 }
 
-#[allow(unsafe_code, reason = "向鸿蒙原生窗口导出 C 接口")]
+#[allow(unsafe_code, reason = "与鸿蒙窗口的生命周期同步")]
 #[unsafe(no_mangle)]
 extern "C" fn winc_release() {
-    VIEW.set(None);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn invalid_surface_does_not_allocate() {
-        for (width, height) in [(0, 100), (100, 0), (u32::MAX, u32::MAX)] {
-            assert!(winc_draw(width, height, 1.0, 0, -1.0).is_null());
+    SESSION.with_borrow_mut(|session| {
+        if let Some(s) = session {
+            s.view.renderer = None;
+            s.view.drag = None;
         }
-        assert!(winc_draw(100, 100, f32::NAN, 0, -1.0).is_null());
-        VIEW.with_borrow(|state| assert!(state.is_none()));
-    }
-
-    #[test]
-    fn redraw_and_resize_preserve_the_selected_source_line() {
-        let mut view = Preview::new();
-        assert_eq!(view.rows.len(), SOURCE.lines().count());
-        let (width, height) = (1187, 779);
-        let pixels = view.render(width, height, 1.9, 0, -1.0).unwrap();
-        let before = view
-            .renderer
-            .as_ref()
-            .unwrap()
-            .snapshot()
-            .unwrap()
-            .pixels
-            .clone();
-        assert_eq!(before.len(), (width * height) as usize);
-        assert!(before.windows(2).any(|pair| pair[0] != pair[1]));
-
-        let click = TOP + 3.5 * ROW;
-        assert_eq!(view.render(width, height, 1.9, 2, click), Some(pixels));
-        assert_eq!((view.first, view.selected), (2, 5));
-        assert_ne!(
-            before,
-            view.renderer.as_ref().unwrap().snapshot().unwrap().pixels
-        );
-
-        view.render(911, 601, 1.25, 0, -1.0).unwrap();
-        let after = view.renderer.as_ref().unwrap().snapshot().unwrap();
-        assert_eq!((after.width, after.height), (911, 601));
-        assert_eq!((view.first, view.selected), (2, 5));
-        view.render(911, 601, 1.25, i32::MAX, -1.0).unwrap();
-        assert_eq!(view.first + 16, view.rows.len());
-        view.render(911, 601, 1.25, i32::MIN, -1.0).unwrap();
-        assert_eq!(view.first, 0);
-    }
+    });
 }

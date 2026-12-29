@@ -13,7 +13,7 @@ pub(super) fn collect_all(
     limit: usize,
     cancel: &AtomicBool,
 ) -> Files {
-    with_parts(collect(root, limit, cancel), extra, limit, cancel)
+    with_parts(collect(root, limit, cancel), extra, limit, cancel, None)
 }
 
 /// 把各部分 `parts`（路径前缀、目录）各自遍历后并入 `main`：部分中的路径以前缀加 `/` 开头；
@@ -23,6 +23,7 @@ fn with_parts(
     parts: &[(String, PathBuf)],
     limit: usize,
     cancel: &AtomicBool,
+    project: Option<&Rules>,
 ) -> Files {
     if parts.is_empty() {
         return main;
@@ -32,7 +33,7 @@ fn with_parts(
     let mut scratch = String::new();
     let (mut failed, mut truncated) = (main.failed, main.truncated);
     for (label, folder) in parts {
-        let part = collect(folder, limit.saturating_sub(paths.len()), cancel);
+        let part = collect_with_rules(folder, limit.saturating_sub(paths.len()), cancel, project);
         failed |= part.failed;
         truncated |= part.truncated;
         dirs.push(label.clone());
@@ -63,10 +64,25 @@ fn with_parts(
 /// （[`ignore::IncrementalIgnore`]），每列出 [`MATCHER_DIRS`] 个目录换一个匹配器以限制规则缓存
 /// （家目录能占一百多 MB）；只用一个线程，因为 macOS 的分配器不回收短命线程用过的内存。
 pub(super) fn collect(root: &Path, limit: usize, cancel: &AtomicBool) -> Files {
+    collect_with_rules(root, limit, cancel, None)
+}
+
+pub(super) fn collect_with_rules(
+    root: &Path,
+    limit: usize,
+    cancel: &AtomicBool,
+    project: Option<&Rules>,
+) -> Files {
     if winc_backend::is_remote(root) {
         return collect_remote(root, limit, cancel);
     }
-    let fresh = || walker(root).build_matchers().into_iter().next();
+    let fresh = || {
+        let walk = match project {
+            Some(_) => winc_search::walker_with_rules(root, project, false)?,
+            None => walker(root),
+        };
+        walk.build_matchers().into_iter().next()
+    };
     let mut matcher = fresh();
     let mut listed = 0;
     let mut frontier: Packed = [""].into_iter().collect();
@@ -94,6 +110,7 @@ pub(super) fn collect(root: &Path, limit: usize, cancel: &AtomicBool) -> Files {
             list(
                 root,
                 dir,
+                project,
                 matcher.as_mut(),
                 &mut scratch,
                 (&mut files, &mut next, &mut nested),
@@ -126,7 +143,7 @@ pub(super) fn collect(root: &Path, limit: usize, cancel: &AtomicBool) -> Files {
             (rel, path)
         })
         .collect();
-    with_parts(table, &parts, limit, cancel)
+    with_parts(table, &parts, limit, cancel, project)
 }
 
 /// 列出 `dir`（相对路径）中不被忽略的文件和目录，相对路径分别放进 `files`、`dirs`；
@@ -136,16 +153,22 @@ pub(super) fn collect(root: &Path, limit: usize, cancel: &AtomicBool) -> Files {
 fn list(
     root: &Path,
     dir: &str,
+    project: Option<&Rules>,
     matcher: Option<&mut ignore::IncrementalIgnore>,
     scratch: &mut String,
     (files, dirs, nested): (&mut Packed, &mut Packed, &mut Vec<String>),
 ) {
-    let Ok(entries) = winc_backend::fs::read_dir(root.join(dir)) else {
+    let parent = root.join(dir);
+    if project.is_some() && !winc_search::can_scan_project_dir(&parent) {
+        return;
+    }
+    let Ok(entries) = winc_backend::fs::read_dir(&parent) else {
         return;
     };
     let mut matcher = matcher;
-    let parent = root.join(dir);
-    let (_, rules) = winc_search::rules_for(&parent);
+    let rules = project
+        .cloned()
+        .unwrap_or_else(|| winc_search::rules_for(&parent).1);
     for entry in entries.flatten() {
         let Some(name) = entry.name.to_str() else {
             continue;
@@ -156,7 +179,7 @@ fn list(
             (true, false)
         } else if kind.is_dir() {
             (false, true)
-        } else if kind.is_symlink() {
+        } else if project.is_none() && kind.is_symlink() {
             let path = entry.path();
             match is_listed_file(kind, &path) {
                 true => (true, false),

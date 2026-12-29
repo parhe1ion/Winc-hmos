@@ -8,8 +8,12 @@
       "2in1"
     ],
     "deliveryWithInstall": true,
+    "requestPermissions": [
+      { "name": "ohos.permission.FILE_ACCESS_PERSIST" }
+    ],
     "installationFree": false,
     "pages": "$profile:main_pages",
+    "easyGo": "$profile:easy_go",
     "abilities": [
       {
         "name": "EntryAbility",

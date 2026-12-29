@@ -158,6 +158,27 @@ impl SaveJob {
         }
     }
 
+    /// 按用户选择文件时的磁盘版本写入。创建新文件时传入 `None`，目标已存在则拒绝覆盖。
+    ///
+    /// 本机普通文件也在后台完成编码和写入。目标在选择后发生变化时保留编辑内容，由调用方提示另存。
+    pub fn run_checked(self, expected: Option<Metadata>) -> Saved {
+        let result = self.write(Some(&expected)).map_err(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                io::Error::other(t!("editor-original-changed"))
+            } else {
+                error
+            }
+        });
+        Saved {
+            path: self.path,
+            version: self.version,
+            revision: self.revision,
+            result,
+            changed: None,
+            deleted: false,
+        }
+    }
+
     /// 写出内容，`expected` 是要求的磁盘版本（见 [`SaveOptions::expected`]）。
     fn write(&self, expected: Option<&Option<Metadata>>) -> io::Result<Written> {
         match &self.text {
@@ -226,11 +247,26 @@ impl Document {
                 t!("editor-file-no-path"),
             ));
         };
+        if !self.is_large() && !winc_backend::is_remote(path) {
+            if let Some(reason) = self.unwritable_reason() {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
+            }
+            return Ok(None);
+        }
+        self.begin_save_to(path.clone()).map(Some)
+    }
+
+    /// 为指定路径创建后台保存任务，不提前改变文档路径。另存时由调用方先确认目标允许写入，
+    /// 再依次调用 [`SaveJob::run_checked`] 和 [`Self::finish_save_as`]。
+    ///
+    /// # Errors
+    ///
+    /// 只读文档、原文件已变化的大文件或无法复制文件句柄时返回错误。
+    pub fn begin_save_to(&mut self, path: PathBuf) -> io::Result<SaveJob> {
         if let Some(reason) = self.unwritable_reason() {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
         }
         let text = match &self.text {
-            Content::Rope(_) if !winc_backend::is_remote(path) => return Ok(None),
             Content::Rope(rope) => Snapshot::Rope {
                 rope: rope.clone(),
                 format: self.save_format(),
@@ -244,16 +280,16 @@ impl Document {
                 utf16_bom: self.utf16_bom,
             },
         };
-        Ok(Some(SaveJob {
-            path: path.clone(),
-            target: winc_config::files::canonicalize(path).unwrap_or_else(|_| path.clone()),
+        Ok(SaveJob {
+            target: winc_config::files::canonicalize(&path).unwrap_or_else(|_| path.clone()),
+            path,
             text,
             known: (self.disk_mtime, self.disk_len),
             version: self.history.seal(),
             revision: self.revision,
             private: false,
             keep_deleted: false,
-        }))
+        })
     }
 
     /// 发起交给另一个进程的保存：把内容按当前的编码写到 `copy`，返回之后用的 [`HandedSave`]。
@@ -282,6 +318,19 @@ impl Document {
             version: self.history.seal(),
             revision: self.revision,
         })
+    }
+
+    /// 收下另存结果。只有写入成功才更新路径、语法和保存基线，保留写入期间发生的修改。
+    ///
+    /// # Errors
+    ///
+    /// 文件写入失败时返回原错误，文档不变。
+    pub fn finish_save_as(&mut self, saved: Saved) -> io::Result<()> {
+        if saved.result.is_ok() && self.path.as_ref() != Some(&saved.path) {
+            self.set_path(saved.path.clone());
+            self.opened_path = None;
+        }
+        self.finish_save(saved)
     }
 
     /// 收下后台保存的结果：把发起时的版本记为已保存，记下磁盘文件的当前状态，清除冲突标记。

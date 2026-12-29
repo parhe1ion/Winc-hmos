@@ -15,4 +15,5 @@
 
 export const resize: (id: bigint, width: number, height: number, density: number) => void;
 export const detach: () => void;
-export const redraw: (scrollLines: number, clickY: number) => void;
+export const redraw: () => void;
+export const dispatch: (event: string) => string;

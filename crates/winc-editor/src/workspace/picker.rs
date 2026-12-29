@@ -17,7 +17,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::Instant;
 
-use winc_search::Probe;
+use winc_search::{Probe, Rules};
 
 use crate::background;
 use crate::workspace::listing::probe_remote;
@@ -270,6 +270,8 @@ enum Job {
 #[derive(Default)]
 pub struct FileIndex {
     root: Option<PathBuf>,
+    /// 系统只授权当前目录时，索引和后续刷新都使用自己的规则，不跟随符号链接。
+    project: Option<Rules>,
     /// 一并收录的附加目录：文件表中的路径前缀（其下的路径以它加 `/` 开头）和目录。
     extra: Arc<[(String, PathBuf)]>,
     /// 后台更新时先取得可变引用再修改，改好后整张表替换。
@@ -308,6 +310,22 @@ impl FileIndex {
     /// 后台每完成一项工作（建好、按变化更新好）调用一次 `wake`，唤醒事件循环。
     pub fn spawn(root: &Path, wake: impl Fn() + Send + Sync + 'static) -> FileIndex {
         FileIndex::spawn_with(root, &[], wake)
+    }
+
+    /// 只在已授权的本机目录内建索引，不跟随符号链接，不读取其他目录的配置。
+    pub fn spawn_project(
+        root: &Path,
+        rules: Rules,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> FileIndex {
+        let mut index = FileIndex {
+            root: Some(root.to_path_buf()),
+            project: Some(rules),
+            wake: Some(Arc::new(wake)),
+            ..FileIndex::default()
+        };
+        index.start(Job::Walk);
+        index
     }
 
     /// 开始为 `root` 和附加的目录 `extra` 建索引，其余同 [`FileIndex::spawn`]。
@@ -369,6 +387,7 @@ impl FileIndex {
         let worker_cancel = Arc::clone(&cancel);
         let base = Arc::clone(&self.files);
         let extra = Arc::clone(&self.extra);
+        let project = self.project.clone();
         let wake = self.wake.clone();
 
         // 远端的目录要等待网络，不占线程池中的线程。
@@ -379,12 +398,22 @@ impl FileIndex {
         };
         self.started = matches!(job, Job::Patch(_)).then(Instant::now);
         spawn(Box::new(move || {
-            let files = match job {
-                Job::Walk => Some(Patched {
+            let files = match (project, job) {
+                // 增量更新使用工作区全局规则。单个授权目录的变更按原有规则重新收录。
+                (Some(rules), _) => Some(Patched {
+                    files: Some(collect_with_rules(
+                        &root,
+                        MAX_FILES,
+                        &worker_cancel,
+                        Some(&rules),
+                    )),
+                    missing: Vec::new(),
+                }),
+                (None, Job::Walk) => Some(Patched {
                     files: Some(collect_all(&root, &extra, MAX_FILES, &worker_cancel)),
                     missing: Vec::new(),
                 }),
-                Job::Patch(paths) => patch(&root, &extra, &base, &paths, &worker_cancel),
+                (None, Job::Patch(paths)) => patch(&root, &extra, &base, &paths, &worker_cancel),
             };
             // 发送失败说明界面一侧已不再需要结果，直接退出。
             if !worker_cancel.load(Ordering::Relaxed)

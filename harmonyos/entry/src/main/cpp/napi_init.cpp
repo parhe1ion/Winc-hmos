@@ -17,17 +17,21 @@
 #include <hilog/log.h>
 #include <native_buffer/native_buffer.h>
 #include <native_window/external_window.h>
+#include <chrono>
 #include <cstring>
+#include <string>
 #include <poll.h>
 #include <unistd.h>
 
-extern "C" const uint32_t *winc_draw(uint32_t width, uint32_t height, float density, int32_t scroll, float clickY);
+extern "C" const uint32_t *winc_draw(uint32_t width, uint32_t height, float density);
+extern "C" bool winc_dispatch(const char *data, size_t len);
+extern "C" const char *winc_state();
 extern "C" void winc_release();
 
 namespace {
 constexpr const char *TAG = "WincCPUI";
 
-// 原型仅有一个窗口。绑定、绘制、释放均由 ArkUI 的 UI 线程调用。
+// 每个页面持有一个窗口。绑定、绘制、释放均由 ArkUI 的 UI 线程调用。
 struct Surface {
     OHNativeWindow *window = nullptr;
     uint64_t id = 0;
@@ -63,13 +67,14 @@ bool CopyFrame(OHNativeWindowBuffer *buffer, const uint32_t *pixels)
     return OH_NativeBuffer_Unmap(native) == 0;
 }
 
-void Draw(int32_t scroll = 0, float clickY = -1)
+void Draw()
 {
     auto *window = surface.window;
     if (!window || surface.width <= 0 || surface.height <= 0) {
         return;
     }
-    const auto *pixels = winc_draw(surface.width, surface.height, surface.density, scroll, clickY);
+    const auto start = std::chrono::steady_clock::now();
+    const auto *pixels = winc_draw(surface.width, surface.height, surface.density);
     if (!pixels) {
         OH_LOG_Print(LOG_APP, LOG_ERROR, 0, TAG, "CPUI 离屏绘制失败");
         return;
@@ -99,9 +104,11 @@ void Draw(int32_t scroll = 0, float clickY = -1)
         OH_LOG_Print(LOG_APP, LOG_ERROR, 0, TAG, "提交失败 %{public}d", result);
         return;
     }
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
     OH_LOG_Print(LOG_APP, LOG_INFO, 0, TAG,
-        "CPUI 已提交 %{public}d × %{public}d，缩放 %{public}.2f，滚动 %{public}d，点击 %{public}.1f",
-        surface.width, surface.height, surface.density, scroll, clickY);
+        "CPUI 已提交 %{public}d × %{public}d，缩放 %{public}.2f，耗时 %{public}lld us",
+        surface.width, surface.height, surface.density, static_cast<long long>(micros));
 }
 
 void Reset()
@@ -168,17 +175,38 @@ napi_value Detach(napi_env, napi_callback_info)
     return nullptr;
 }
 
-napi_value Redraw(napi_env env, napi_callback_info info)
+napi_value Redraw(napi_env, napi_callback_info)
 {
-    size_t count = 2;
-    napi_value args[2];
-    int32_t scroll = 0;
-    double click = 0;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 2 &&
-        napi_get_value_int32(env, args[0], &scroll) == napi_ok && napi_get_value_double(env, args[1], &click) == napi_ok) {
-        Draw(scroll, static_cast<float>(click));
-    }
+    Draw();
     return nullptr;
+}
+
+napi_value Dispatch(napi_env env, napi_callback_info info)
+{
+    size_t count = 1;
+    napi_value input = nullptr;
+    size_t length = 0;
+    if (napi_get_cb_info(env, info, &count, &input, nullptr, nullptr) != napi_ok || count != 1 ||
+        napi_get_value_string_utf8(env, input, nullptr, 0, &length) != napi_ok || length > (128U << 20)) {
+        napi_throw_type_error(env, nullptr, "编辑请求无效或超过 128 MiB");
+        return nullptr;
+    }
+    std::string bytes(length, '\0');
+    if (napi_get_value_string_utf8(env, input, bytes.data(), bytes.size() + 1, &length) != napi_ok) {
+        napi_throw_error(env, nullptr, "读取编辑请求失败");
+        return nullptr;
+    }
+    if (winc_dispatch(bytes.data(), length)) {
+        Draw();
+    }
+    // 绘制后再取状态，确保系统输入法收到实际排版后的光标坐标。
+    const char *state = winc_state();
+    napi_value reply = nullptr;
+    if (!state || napi_create_string_utf8(env, state, NAPI_AUTO_LENGTH, &reply) != napi_ok) {
+        napi_throw_error(env, nullptr, "读取编辑器状态失败");
+        return nullptr;
+    }
+    return reply;
 }
 
 napi_value Init(napi_env env, napi_value exports)
@@ -186,6 +214,7 @@ napi_value Init(napi_env env, napi_value exports)
     napi_property_descriptor properties[] = {
         {"resize", nullptr, Resize, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"detach", nullptr, Detach, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"dispatch", nullptr, Dispatch, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"redraw", nullptr, Redraw, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties);
