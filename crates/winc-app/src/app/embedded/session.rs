@@ -4,6 +4,11 @@ use super::*;
 use winc_config::{Session, State};
 
 impl Embedded {
+    /// 主窗口的位置和大小由宿主系统按桌面设置记忆。
+    pub(crate) fn restore_window(&self) -> bool {
+        self.app.switch_on(Setting::RestoreWindow)
+    }
+
     /// 按桌面的格式记录当前位置、面板和编辑设置。授权、草稿与窗格使用宿主核实过的标签序号。
     pub(crate) fn workspace_state(&mut self) -> State {
         let app = &mut self.app;

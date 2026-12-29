@@ -26,6 +26,7 @@ struct Index {
   private polling: number = -1;
   private writing: number = -1;
   private moving: number = -1;
+  private rememberWindow?: boolean;
   private dirtySince: number = 0;
   private firstScroll: boolean = true;
   @State private launchError: ResourceStr = '';
@@ -109,8 +110,20 @@ struct Index {
     this.writing = setTimeout(() => this.flush(false), wait);
   }
 
+  private async syncWindowPlacement(enabled: boolean): Promise<void> {
+    this.rememberWindow = enabled;
+    try {
+      await this.host.windowStage.setWindowRectAutoSave(enabled);
+    } catch {
+      hilog.warn(0, 'WincCPUI', '系统无法设置窗口位置记忆');
+    }
+  }
+
   private send(event: EditorEvent): EditorState {
     const state = dispatch(event);
+    if (state.restore_window !== this.rememberWindow) {
+      this.syncWindowPlacement(state.restore_window);
+    }
     if (state.loaded_ms !== null) {
       hilog.info(0, 'WincCPUI', '工作区后台打开耗时 %{public}d ms', state.loaded_ms);
     }
@@ -150,6 +163,7 @@ struct Index {
         this.launchError = state.error;
         return;
       }
+      this.syncWindowPlacement(state.restore_window);
       if (state.restore) {
         const grants: FileGrant[] = [];
         for (const uri of state.uris) {

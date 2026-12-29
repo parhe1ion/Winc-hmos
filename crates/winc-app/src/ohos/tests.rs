@@ -61,10 +61,25 @@ fn window_rejects_corrupt_events_and_allows_a_failed_boot_to_be_retried() {
     let reply = state(&mut window);
     assert_eq!(reply["error"], "");
     assert_eq!(reply["restore"], true);
+    assert_eq!(reply["restore_window"], true);
     window.dispatch(br#"{"op":"restore","grants":[]}"#);
     assert_eq!(state(&mut window)["restore"], false);
     assert_eq!(window.draw(640, 400, 1.0).unwrap().len(), 640 * 400);
     window.detach();
+}
+
+#[test]
+fn window_position_setting_is_independent_of_reopening_files() {
+    let private = tempdir().unwrap();
+    std::fs::write(
+        private.path().join("config.json"),
+        r#"{"editor":{"restoreWindow":false,"restoreFolder":true}}"#,
+    )
+    .unwrap();
+    let mut session = Session::new(private.path(), false).unwrap();
+    assert!(!session.state().restore_window);
+    session.restore(vec![]).unwrap();
+    assert!(!session.state().restore_window);
 }
 
 #[test]

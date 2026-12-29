@@ -146,6 +146,7 @@ struct State {
     panel: Option<Panel>,
     clipboard: Option<Clipboard>,
     restore: bool,
+    restore_window: bool,
     uris: Vec<String>,
     revoke: Vec<String>,
     error: String,
@@ -380,6 +381,7 @@ impl Session {
                 .clipboard()
                 .map(|(id, text)| Clipboard { id, text }),
             restore: self.recovery.as_ref().is_some_and(Recovery::restoring),
+            restore_window: self.desktop.restore_window(),
             uris: std::mem::take(&mut self.uris),
             revoke: if std::mem::take(&mut self.sync_revocations) {
                 self.disk.pending_revoke.clone()

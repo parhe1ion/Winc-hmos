@@ -28,6 +28,7 @@ export interface EditorState {
   panel: FilePanel | null;
   clipboard: ClipboardRequest | null;
   restore: boolean;
+  restore_window: boolean;
   uris: string[];
   revoke: string[];
   delay: number;
