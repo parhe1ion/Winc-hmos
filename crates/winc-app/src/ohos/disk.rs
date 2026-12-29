@@ -45,11 +45,14 @@ pub(super) struct Disk {
     pub grants: Vec<Grant>,
     pub directories: Vec<PathBuf>,
     pub pending_revoke: Vec<String>,
+    // 用户未启用会话恢复，或系统未能重新激活。只保留用于手动撤销的 URI。
+    pub inactive: Vec<String>,
 }
 
 impl Disk {
     pub fn register(&mut self, grant: Grant, directory: bool) {
         self.pending_revoke.retain(|uri| *uri != grant.uri);
+        self.inactive.retain(|uri| *uri != grant.uri);
         self.grants
             .retain(|g| g.uri != grant.uri && g.path != grant.path);
         if directory && !self.directories.contains(&grant.path) {
@@ -95,6 +98,7 @@ impl Session {
         }
         // 先停止应用内访问。系统确认撤销前保留 URI，供下次启动重试。
         self.disk.directories.clear();
+        self.disk.pending_revoke.append(&mut self.disk.inactive);
         self.disk.pending_revoke.extend(
             self.disk
                 .grants

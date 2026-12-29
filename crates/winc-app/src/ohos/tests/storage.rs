@@ -542,6 +542,54 @@ fn forget_clears_grants_and_preserves_only_the_latest_committed_draft() {
 }
 
 #[test]
+fn disabled_restore_skips_activation_but_preserves_drafts_and_the_ability_to_revoke() {
+    let (_dir, base) = sandbox();
+    let private = base.join("private");
+    let root = base.join("项目");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("草稿.txt");
+    fs::write(&file, "正文").unwrap();
+    let mut s = fresh(&private);
+    folder(&mut s, &root);
+    open(&mut s, &file);
+    input(&mut s, "修改");
+    shutdown(s);
+    fs::write(
+        private.join("config.json"),
+        r#"{"editor":{"restoreFolder":false}}"#,
+    )
+    .unwrap();
+    let mut s = fresh(&private);
+    assert!(s.desktop.editor().root().is_none());
+    assert!(!s.disk.permits(&file));
+    assert!(active(&s).path.is_none() && active(&s).is_dirty());
+    assert_eq!(content(&s), "修改正文");
+    assert_eq!(shortcut(&mut s, "s", false).panel.unwrap().kind, "save");
+    send(&mut s, Event::Picked { grant: None });
+    shutdown(s);
+    let mut s = fresh(&private);
+    assert_eq!(content(&s), "修改正文");
+    assert_eq!(
+        send(&mut s, Event::Forget).revoke,
+        [grant(&root).uri, grant(&file).uri]
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), "正文");
+}
+
+#[test]
+fn empty_launch_uses_the_configured_desktop_startup_view() {
+    let (_dir, base) = sandbox();
+    fs::write(
+        base.join("config.json"),
+        r#"{"editor":{"startupView":"newFile"}}"#,
+    )
+    .unwrap();
+    let s = fresh(&base);
+    assert!(active(&s).path.is_none() && !active(&s).is_dirty());
+    assert_eq!(s.desktop.editor().tab_count(), 1);
+}
+
+#[test]
 fn partial_revocation_retries_only_failed_uris_without_reactivating_them() {
     let (_dir, base) = sandbox();
     let private = base.join("private");

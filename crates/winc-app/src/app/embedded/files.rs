@@ -156,6 +156,11 @@ impl Embedded {
         self.app.request_redraw();
     }
 
+    /// 空工作区使用桌面端的启动页设置，已有文件或目录时不改变当前视图。
+    pub(crate) fn show_startup_view(&mut self) {
+        self.app.show_startup_view();
+    }
+
     /// 结束授权前关闭已保存的文件、释放项目索引并清除历史。保留未命名草稿。
     pub fn forget(&mut self) -> bool {
         if self

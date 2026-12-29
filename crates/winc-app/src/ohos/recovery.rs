@@ -19,7 +19,7 @@ use winc_editor::{
     backup::{self, Backups, Snapshot},
 };
 
-use super::{Session, disk::Grant};
+use super::{Disk, Session, disk::Grant};
 
 // 草稿头已记录修改时间。同步工具保留时间时还要比对原文件的大小、设备号和文件号。
 #[derive(Serialize, Deserialize, Clone, Copy)]
@@ -49,6 +49,8 @@ struct Record {
     grants: Vec<Grant>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pending_revoke: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    inactive: Vec<String>,
     directories: Vec<PathBuf>,
     root: Option<PathBuf>,
 }
@@ -98,10 +100,25 @@ impl Recovery {
             .collect()
     }
 
-    pub(super) fn take_pending_revoke(&mut self) -> Vec<String> {
-        self.start
-            .as_mut()
-            .map_or_else(Vec::new, |r| std::mem::take(&mut r.pending_revoke))
+    pub(super) fn prepare_access(&mut self, reopen: bool) -> Disk {
+        let Some(record) = self.start.as_mut() else {
+            return Disk::default();
+        };
+        if !reopen {
+            // 保留私有草稿。没有激活路径的草稿由 restore_draft 恢复为未命名文件。
+            record
+                .inactive
+                .extend(record.grants.drain(..).map(|g| g.uri));
+            record.tabs.clear();
+            record.directories.clear();
+            record.root = None;
+            record.panes = None;
+        }
+        Disk {
+            inactive: std::mem::take(&mut record.inactive),
+            pending_revoke: std::mem::take(&mut record.pending_revoke),
+            ..Disk::default()
+        }
     }
 
     pub(super) fn restoring(&self) -> bool {
@@ -151,6 +168,7 @@ impl Session {
                 self.desktop.authorize(&grant.path, dir);
                 self.disk.register(grant.clone(), dir);
             } else {
+                self.disk.inactive.push(old.uri);
                 missed += 1;
             }
         }
@@ -161,6 +179,7 @@ impl Session {
             missed += 1;
         }
         if start.tabs.is_empty() && drafts.is_empty() {
+            self.desktop.show_startup_view();
             if missed > 0 {
                 self.error = winc_i18n::t!("ohos-folder-expired").into();
             }
@@ -217,9 +236,7 @@ impl Session {
         {
             self.desktop.restore_session_panes(panes, &opened);
         }
-        if self.desktop.editor().active().is_none() {
-            self.desktop.editor_mut().new_untitled();
-        }
+        self.desktop.show_startup_view();
         if missed > 0 {
             self.error = winc_i18n::t!("ohos-some-expired").into();
         }
@@ -327,6 +344,7 @@ impl Session {
                 .collect(),
             directories: self.disk.directories.clone(),
             pending_revoke: self.disk.pending_revoke.clone(),
+            inactive: self.disk.inactive.clone(),
             root: editor.root().map(Path::to_path_buf),
         };
         // 前台标签排在 documents 的开头。其他窗格共用的文档只存一次。

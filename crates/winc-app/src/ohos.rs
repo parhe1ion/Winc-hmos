@@ -198,6 +198,7 @@ impl Session {
         winc_backend::fs::set_document_backup_dir(folder).map_err(|e| e.to_string())?;
         let path = folder.join("config.json");
         let (config, _) = Config::load_from(&path);
+        let disk = recovery.prepare_access(config.restore_folder != Some(false));
         if let Some(choice) = &config.language
             && !matches!(choice, winc_i18n::LocaleChoice::Auto)
         {
@@ -209,10 +210,7 @@ impl Session {
         Ok(Self {
             desktop,
             uris: recovery.uris(),
-            disk: Disk {
-                pending_revoke: recovery.take_pending_revoke(),
-                ..Disk::default()
-            },
+            disk,
             recovery: Some(recovery),
             sync_revocations: true,
             picking: None,
