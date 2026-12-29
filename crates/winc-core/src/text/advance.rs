@@ -157,7 +157,12 @@ impl RowX {
         let col = self.col_under(x);
         let left = self.x_of(col) + gaps.at(offset + col) * SUB;
         let right = self.x_of(col + 1);
-        col + usize::from(x < right && nearer_right(x, left, right))
+        if x < right && nearer_right(x, left, right) {
+            // 组合附加符号和 emoji 连接序列可共用同一右边界。取该位置最后一列。
+            self.col_under(right)
+        } else {
+            col
+        }
     }
 }
 
@@ -197,7 +202,7 @@ impl Units<'_> {
         chars: impl Iterator<Item = char>,
         mut at: usize,
         mut behind: Behind,
-        x: usize,
+        mut x: usize,
         under: bool,
     ) -> usize {
         let mut cursor = GapCursor::new(self.gaps, 0);
@@ -206,7 +211,11 @@ impl Units<'_> {
             at += cursor.at(i) * SUB;
             let width = behind.units(c, at, self.rule);
             if x < at + width {
-                return i + usize::from(!under && nearer_right(x, at, at + width));
+                if under || !nearer_right(x, at, at + width) {
+                    return i;
+                }
+                // 等同于直接点击右边界，继续经过紧随其后的零宽字符。
+                x = at + width;
             }
             at += width;
             count += 1;
@@ -257,5 +266,30 @@ mod tests {
         assert_eq!(mixed.col_under(140), 1);
         assert_eq!(row("中\t").end(), 4 * SUB);
         assert_eq!(row("👩‍💻❤️e\u{301}\0\u{8}").end(), (2 + 2 + 1 + 3 + 2) * SUB);
+    }
+
+    #[test]
+    fn right_half_reaches_the_end_of_a_combining_sequence() {
+        let rule = CellRule::plain(4);
+        let units = Units {
+            rule,
+            gaps: Gaps::NONE,
+        };
+        for (text, width) in [("e\u{301}z", SUB), ("🧑‍💻z", 2 * SUB)] {
+            let row = RowX::of(&text.chars().collect::<Vec<_>>(), 0, rule, Gaps::NONE);
+            let end = text.chars().count() - 1;
+            for (x, col) in [(width / 2, 0), (width - 1, end), (width, end)] {
+                assert_eq!(row.col_at(x), col);
+                assert_eq!(
+                    units.locate(text.chars(), 0, Behind::default(), x, false),
+                    col
+                );
+            }
+            assert_eq!(row.col_under(width - 1), 0);
+            assert_eq!(
+                units.locate(text.chars(), 0, Behind::default(), width - 1, true),
+                0
+            );
+        }
     }
 }
