@@ -376,7 +376,7 @@ fn positions(s: &Session) -> Vec<(Option<PathBuf>, Selection, f64, f32, bool)> {
 }
 
 #[test]
-fn three_tabs_restore_their_order_active_draft_selections_and_scroll() {
+fn tab_switch_preserves_selections_and_restart_uses_desktop_places_and_draft_selection() {
     let (_dir, base) = sandbox();
     let private = base.join("private");
     let root = base.join("项目 #1");
@@ -410,7 +410,7 @@ fn three_tabs_restore_their_order_active_draft_selections_and_scroll() {
     next_tab(&mut s);
     next_tab(&mut s);
     assert_eq!(active(&s).path.as_ref(), Some(&paths[1]));
-    let expected = positions(&s);
+    let mut expected = positions(&s);
     assert_eq!(expected.len(), 3);
     assert!(
         expected
@@ -418,6 +418,20 @@ fn three_tabs_restore_their_order_active_draft_selections_and_scroll() {
             .all(|(_, sel, y, x, _)| sel.anchor > sel.head && *y > 0. && *x > 0.)
     );
     assert!(expected[1].4);
+    for _ in 0..3 {
+        next_tab(&mut s);
+    }
+    assert_eq!(positions(&s), expected);
+    // 重新启动时，已保存文件按行列与视口首行恢复。草稿从备份取回完整选区。
+    for (_, selection, top, x, draft) in &mut expected {
+        *x = 0.0;
+        if *draft {
+            *top = 0.0;
+        } else {
+            *selection = Selection::point(selection.head);
+            *top = top.floor();
+        }
+    }
     shutdown(s);
 
     for round in 0..2 {
@@ -446,6 +460,53 @@ fn three_tabs_restore_their_order_active_draft_selections_and_scroll() {
         shortcut(&mut restored, "z", false);
         assert_eq!(content(&restored), original);
     }
+}
+
+#[test]
+fn restart_uses_line_and_column_after_an_external_edit_and_restores_project_settings() {
+    let (_dir, base) = sandbox();
+    let private = base.join("private");
+    let root = base.join("项目");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("text.txt");
+    fs::write(&file, "a\n123456\nend").unwrap();
+    let mut s = fresh(&private);
+    folder(&mut s, &root);
+    quick_open(&mut s, &file);
+    let editor = s.desktop.editor_mut();
+    editor.pin_tab(0, true);
+    let doc = editor.active_mut().unwrap();
+    doc.set_primary(Selection::new(3, 6));
+    doc.toggle_bookmark();
+    doc.set_locked(true);
+    doc.choose_language(winc_syntax::detect("file.rs"));
+    let codec = Encoding::from_key("GBK").unwrap();
+    doc.restore_chosen_encoding(codec);
+    shutdown(s);
+
+    let changed = "改过的首行\n123456\nend";
+    fs::write(&file, codec.encode(changed).unwrap()).unwrap();
+    let (mut s, _) = boot(&private);
+    send(
+        &mut s,
+        Event::Restore {
+            grants: vec![grant(&root)],
+        },
+    );
+    wait(&mut s);
+    assert_eq!(content(&s), changed);
+    let doc = active(&s);
+    assert_eq!(
+        doc.selection,
+        Selection::point(doc.text().line_start(1) + 4)
+    );
+    assert_eq!(doc.bookmark_lines(), [1]);
+    assert!(doc.is_locked() && doc.is_pinned());
+    assert_eq!(doc.chosen_encoding(), Some(codec));
+    assert_eq!(
+        doc.chosen_language().unwrap().id,
+        winc_syntax::detect("file.rs").id
+    );
 }
 
 #[test]
@@ -892,4 +953,88 @@ fn lossy_text_remains_read_only_and_preserves_the_original_bytes() {
     save(&mut s);
     assert_eq!(content(&s), before);
     assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn old_offsets_migrate_to_desktop_places_only_after_a_tab_loads() {
+    let (_dir, base) = sandbox();
+    let private = base.join("private");
+    let first = base.join("甲.txt");
+    let second = base.join("乙.txt");
+    let mut s = fresh(&private);
+    for path in [&first, &second] {
+        fs::write(path, "起始行\n123456\n结束行").unwrap();
+        open(&mut s, path);
+    }
+    shutdown(s);
+    let file = private.join("session.json");
+    let mut old: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("desktop");
+    for tab in old["tabs"].as_array_mut().unwrap() {
+        tab["anchor"] = 2.into();
+        tab["head"] = 7.into();
+        tab["line"] = 1.0.into();
+        tab["x"] = 0.0.into();
+    }
+    fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
+    for round in 0..2 {
+        let (mut s, _) = boot(&private);
+        send(
+            &mut s,
+            Event::Restore {
+                grants: vec![grant(&first), grant(&second)],
+            },
+        );
+        wait(&mut s);
+        assert_eq!(active(&s).selection, Selection::point(7));
+        assert_eq!(active(&s).scroll_line, 1.0);
+        if round == 1 {
+            next_tab(&mut s);
+            assert_eq!(active(&s).selection, Selection::point(7));
+            assert_eq!(active(&s).scroll_line, 1.0);
+        }
+        shutdown(s);
+        let saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            saved["desktop"]["places"].as_array().unwrap().len(),
+            round + 1
+        );
+        assert_eq!(saved["tabs"][0]["head"].is_null(), round == 1);
+        assert!(saved["tabs"][1]["head"].is_null());
+    }
+}
+
+#[test]
+fn stale_desktop_state_does_not_grant_access_or_restore_a_revoked_file() {
+    let (_dir, base) = sandbox();
+    let private = base.join("private");
+    let file = base.join("不再授权.txt");
+    fs::write(&file, "content").unwrap();
+    let mut s = fresh(&private);
+    open(&mut s, &file);
+    s.desktop
+        .editor_mut()
+        .active_mut()
+        .unwrap()
+        .set_primary(Selection::point(4));
+    shutdown(s);
+    let state_file = private.join("session.json");
+    let old: Value = serde_json::from_slice(&fs::read(&state_file).unwrap()).unwrap();
+    assert_eq!(
+        old["desktop"]["places"][0]["caret"],
+        serde_json::json!([0, 4])
+    );
+    assert_eq!(
+        old["desktop"]["standalone"]["files"][0],
+        file.to_str().unwrap()
+    );
+    let (mut s, _) = boot(&private);
+    rejected(&mut s, Event::Restore { grants: vec![] });
+    assert!(s.desktop.editor().documents.is_empty());
+    assert!(!s.disk.permits(&file));
+    assert_eq!(send(&mut s, Event::Forget).revoke, [grant(&file).uri]);
+    shutdown(s);
+    let saved: Value = serde_json::from_slice(&fs::read(&state_file).unwrap()).unwrap();
+    assert!(saved["desktop"]["places"].is_null());
+    assert!(saved["desktop"]["standalone"].is_null());
 }

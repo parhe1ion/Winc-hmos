@@ -117,50 +117,6 @@ impl Embedded {
         Ok(())
     }
 
-    /// 共享桌面端的窗格布局。每个标签槽对应一份文档，可同时显示在多个窗格中。
-    pub(crate) fn session_panes(
-        &self,
-        slots: &[(DocumentId, usize)],
-    ) -> Option<winc_config::SessionPanes> {
-        self.app.session_panes(slots)
-    }
-
-    /// 无法重新打开的文件保留空槽，避免后面的标签移到错误的窗格。
-    pub(crate) fn restore_session_panes(
-        &mut self,
-        mut panes: winc_config::SessionPanes,
-        opened: &[Option<DocumentId>],
-    ) {
-        let available = |&at: &usize| opened.get(at).is_some_and(Option::is_some);
-        for pane in &mut panes.panes {
-            if !pane.active.as_ref().is_some_and(available) {
-                pane.active = pane.tabs.iter().copied().find(available);
-            }
-        }
-        let session = winc_config::Session {
-            panes: Some(panes),
-            ..Default::default()
-        };
-        lifecycle::backup::restore_session_panes(&mut self.app.editor, &session, opened, &[]);
-    }
-
-    /// 恢复会话时，重新加载上次已打开的标签。
-    pub fn resume_tabs(&mut self) {
-        self.app.load_at_launch(Vec::new());
-        if self.app.editor.panes.is_split() {
-            self.app.relayout();
-        }
-        if self.app.editor.active().is_some() {
-            self.app.set_focus(Focus::Editor);
-        }
-        self.app.request_redraw();
-    }
-
-    /// 空工作区使用桌面端的启动页设置，已有文件或目录时不改变当前视图。
-    pub(crate) fn show_startup_view(&mut self) {
-        self.app.show_startup_view();
-    }
-
     /// 结束授权前关闭已保存的文件、释放项目索引并清除历史。保留未命名草稿。
     pub fn forget(&mut self) -> bool {
         if self
@@ -183,6 +139,9 @@ impl Embedded {
         self.app.close_documents(&files);
         self.app.close_folder_now();
         self.app.history.files.clear();
+        self.app.state.places.clear();
+        self.app.state.sessions.clear();
+        self.app.state.standalone = None;
         if let Some(host) = &mut self.app.host {
             host.files = Access::default();
         }

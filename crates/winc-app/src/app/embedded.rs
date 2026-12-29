@@ -3,6 +3,7 @@
 mod clipboard;
 mod files;
 mod input;
+mod session;
 
 use super::*;
 use crate::winc::{Request, WindowProxy};

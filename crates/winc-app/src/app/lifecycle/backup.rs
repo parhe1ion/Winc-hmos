@@ -379,56 +379,11 @@ pub(crate) fn restore_prepared(
             }
         }
     }
-    editor.set_all_locked(session.is_some_and(|session| session.readonly_all));
-    for path in session.iter().flat_map(|session| &session.readonly) {
-        let at = |doc: &&mut Document| doc.path.as_deref() == Some(path.as_path());
-        if let Some(doc) = editor.documents.iter_mut().find(at) {
-            doc.set_locked(true);
-        }
-    }
-    for path in session.iter().flat_map(|session| &session.pinned) {
-        if let Some(index) = editor
-            .tabs()
-            .iter()
-            .position(|doc| doc.path.as_ref() == Some(path))
-        {
-            editor.pin_tab(index, true);
-        }
-    }
-    // 尚未读取的标签读取后仍沿用此处选择的语言。
-    for (path, id) in session.iter().flat_map(|session| &session.languages) {
-        let at = |doc: &&mut Document| doc.path.as_deref() == Some(path.as_path());
-        let doc = editor.documents.iter_mut().find(at);
-        if let (Some(doc), Some(language)) = (doc, winc_syntax::by_id(id)) {
-            doc.choose_language(language);
-        }
-    }
-    // 尚未读取的标签读取时按选过的编码解码，取自备份的标签之后从磁盘重读时按该编码解码；恢复
-    // 之前已读取的标签不受影响。
-    for (path, key) in session.iter().flat_map(|session| &session.encodings) {
-        let from_backup = |doc: &Document| restored.backups.iter().any(|(id, ..)| *id == doc.id);
-        let doc = (editor.documents.iter_mut())
-            .find(|doc| doc.path.as_deref() == Some(path.as_path()))
-            .filter(|doc| doc.is_pending() || from_backup(doc));
-        if let (Some(doc), Some(encoding)) = (doc, winc_editor::Encoding::from_key(key)) {
-            doc.restore_chosen_encoding(encoding);
-        }
-    }
-
+    restore_document_state(editor, session, |doc| {
+        restored.backups.iter().any(|(id, ..)| *id == doc.id)
+    });
     let mut terminal_active = None;
     if let Some(session) = session {
-        // 行号对应备份中的正文，须在恢复未保存的修改之后应用。
-        let mut bookmarks: winc_editor::BookmarkMap = session
-            .bookmarks
-            .iter()
-            .map(|(path, lines)| (path.clone(), Bookmarks::from_lines(lines.clone())))
-            .collect();
-        for (path, lines) in &session.breakpoints {
-            let marks = bookmarks.entry(path.clone()).or_default();
-            marks.set_breakpoints(lines.clone());
-        }
-        editor.restore_annotations(bookmarks, session.folds.iter().cloned().collect());
-
         let markers = restore_session_panes(editor, session, &opened, &[]);
         let groups = session.terminal.iter().flat_map(|t| &t.groups);
         terminal_active = groups.clone().zip(&markers).find_map(|(group, id)| {
@@ -466,6 +421,62 @@ pub(crate) fn restore_prepared(
         .or(editor.active.filter(shown))
         .or(tabs.checked_sub(1));
     restored
+}
+
+/// 在文档与草稿就位后恢复编辑设置。复用现有标签，不会按现场路径打开其他文件。
+pub(in crate::app) fn restore_document_state(
+    editor: &mut Editor,
+    session: Option<&Session>,
+    from_backup: impl Fn(&Document) -> bool,
+) {
+    editor.set_all_locked(session.is_some_and(|session| session.readonly_all));
+    for path in session.iter().flat_map(|session| &session.readonly) {
+        let at = |doc: &&mut Document| doc.path.as_deref() == Some(path.as_path());
+        if let Some(doc) = editor.documents.iter_mut().find(at) {
+            doc.set_locked(true);
+        }
+    }
+    for path in session.iter().flat_map(|session| &session.pinned) {
+        if let Some(index) = editor
+            .tabs()
+            .iter()
+            .position(|doc| doc.path.as_ref() == Some(path))
+        {
+            editor.pin_tab(index, true);
+        }
+    }
+    // 尚未读取的标签读取后仍沿用此处选择的语言。
+    for (path, id) in session.iter().flat_map(|session| &session.languages) {
+        let at = |doc: &&mut Document| doc.path.as_deref() == Some(path.as_path());
+        let doc = editor.documents.iter_mut().find(at);
+        if let (Some(doc), Some(language)) = (doc, winc_syntax::by_id(id)) {
+            doc.choose_language(language);
+        }
+    }
+    // 尚未读取的标签读取时按选过的编码解码，取自备份的标签之后从磁盘重读时按该编码解码；恢复
+    // 之前已读取的标签不受影响。
+    for (path, key) in session.iter().flat_map(|session| &session.encodings) {
+        let doc = (editor.documents.iter_mut())
+            .find(|doc| doc.path.as_deref() == Some(path.as_path()))
+            .filter(|doc| doc.is_pending() || from_backup(doc));
+        if let (Some(doc), Some(encoding)) = (doc, winc_editor::Encoding::from_key(key)) {
+            doc.restore_chosen_encoding(encoding);
+        }
+    }
+
+    if let Some(session) = session {
+        // 行号对应备份中的正文，须在恢复未保存的修改之后应用。
+        let mut bookmarks: winc_editor::BookmarkMap = session
+            .bookmarks
+            .iter()
+            .map(|(path, lines)| (path.clone(), Bookmarks::from_lines(lines.clone())))
+            .collect();
+        for (path, lines) in &session.breakpoints {
+            let marks = bookmarks.entry(path.clone()).or_default();
+            marks.set_breakpoints(lines.clone());
+        }
+        editor.restore_annotations(bookmarks, session.folds.iter().cloned().collect());
+    }
 }
 
 /// 启动时恢复上次的现场，并立即读取当前标签，使第一帧即显示其内容。

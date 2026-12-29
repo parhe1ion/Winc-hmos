@@ -29,21 +29,28 @@ struct FileSource {
 }
 
 #[derive(Serialize, Deserialize, Default)]
-struct Position {
+struct Slot {
     path: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source: Option<FileSource>,
-    anchor: usize,
+    #[serde(flatten)]
+    legacy: Option<LegacyPosition>,
+    example: bool,
+}
+
+// 调试版 1～5 按字符偏移保存位置。首次加载后由桌面现场接管。
+#[derive(Serialize, Deserialize, Clone, Copy)]
+struct LegacyPosition {
     head: usize,
     line: f64,
-    x: f32,
-    example: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 struct Record {
     active: usize,
-    tabs: Vec<Position>,
+    tabs: Vec<Slot>,
+    #[serde(default)]
+    desktop: serde_json::Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     panes: Option<serde_json::Value>,
     grants: Vec<Grant>,
@@ -60,7 +67,7 @@ pub(super) struct Recovery {
     drafts: Backups,
     _lock: backup::Lock,
     start: Option<Record>,
-    positions: HashMap<DocumentId, Position>,
+    legacy: HashMap<DocumentId, LegacyPosition>,
     // 保留副本自己的唯一文件名，避免在应用中断后重复导入同一份内容。
     recovered: HashMap<DocumentId, String>,
     writer: Option<Receiver<Result<(), String>>>,
@@ -86,7 +93,7 @@ impl Recovery {
             drafts,
             _lock: lock,
             start: Some(record),
-            positions: HashMap::new(),
+            legacy: HashMap::new(),
             recovered: HashMap::new(),
             writer: None,
             blocked: false,
@@ -110,6 +117,7 @@ impl Recovery {
                 .inactive
                 .extend(record.grants.drain(..).map(|g| g.uri));
             record.tabs.clear();
+            record.desktop = serde_json::Value::Null;
             record.directories.clear();
             record.root = None;
             record.panes = None;
@@ -178,7 +186,9 @@ impl Session {
         {
             missed += 1;
         }
+        let state = winc_config::State::parse(&start.desktop.to_string());
         if start.tabs.is_empty() && drafts.is_empty() {
+            self.desktop.restore_workspace_state(state);
             self.desktop.show_startup_view();
             if missed > 0 {
                 self.error = winc_i18n::t!("ohos-folder-expired").into();
@@ -220,13 +230,17 @@ impl Session {
             };
             let id = self.desktop.editor().documents[index].id;
             opened[order] = Some(id);
-            if let Some(r) = &mut self.recovery {
-                r.positions.insert(id, position);
+            if let Some(pos) = position.legacy
+                && self.desktop.editor().documents[index].is_pending()
+                && let Some(r) = &mut self.recovery
+            {
+                r.legacy.insert(id, pos);
             }
         }
         for draft in drafts {
             self.restore_draft(draft, None);
         }
+        self.desktop.restore_workspace_state(state);
         if let Some(id) = opened.get(start.active).copied().flatten() {
             self.desktop.editor_mut().active = self.desktop.editor().index_of(id);
         }
@@ -242,7 +256,6 @@ impl Session {
         }
         copies.inform(&mut self.error);
         self.desktop.resume_tabs();
-        self.restore_positions();
         Ok(())
     }
 
@@ -294,9 +307,9 @@ impl Session {
         Some(index)
     }
 
-    pub(super) fn restore_positions(&mut self) {
+    pub(super) fn migrate_positions(&mut self) {
         if let Some(r) = &mut self.recovery {
-            r.positions.retain(|id, pos| {
+            r.legacy.retain(|id, pos| {
                 let Some(i) = self.desktop.editor().index_of(*id) else {
                     return false;
                 };
@@ -305,9 +318,8 @@ impl Session {
                     return true;
                 }
                 let n = doc.text().end_pos();
-                doc.set_primary(Selection::new(pos.anchor, pos.head).clamped(n));
+                doc.set_primary(Selection::point(pos.head.min(n)));
                 doc.scroll_line = pos.line.clamp(0.0, doc.text().line_count() as f64);
-                doc.scroll_x = pos.x.max(0.0);
                 false
             });
         }
@@ -328,12 +340,14 @@ impl Session {
             self.changed = true;
             return Ok(());
         }
+        let state = self.desktop.workspace_state();
         let editor = self.desktop.editor();
         let mut drafts = Vec::new();
         let mut slots = Vec::new();
         let mut record = Record {
             active: editor.active.unwrap_or_default(),
             tabs: Vec::new(),
+            desktop: serde_json::Value::Null,
             panes: None,
             grants: self
                 .disk
@@ -354,20 +368,13 @@ impl Session {
             }
             let index = record.tabs.len();
             slots.push((doc.id, index));
-            let selection = doc.selection_before_provisional();
-            let old = r.positions.get(&doc.id);
-            record.tabs.push(Position {
+            record.tabs.push(Slot {
                 path: doc.path.clone(),
-                source: old.and_then(|p| p.source).or_else(|| {
-                    doc.file_source().map(|(_, inode)| FileSource {
-                        len: doc.disk_stamp().1,
-                        inode,
-                    })
+                source: doc.file_source().map(|(_, inode)| FileSource {
+                    len: doc.disk_stamp().1,
+                    inode,
                 }),
-                anchor: old.map_or(selection.anchor, |p| p.anchor),
-                head: old.map_or(selection.head, |p| p.head),
-                line: old.map_or(doc.scroll_line, |p| p.line),
-                x: old.map_or(doc.scroll_x, |p| p.x),
+                legacy: r.legacy.get(&doc.id).copied(),
                 example: doc.untitled_name.as_deref() == Some("selection.rs"),
             });
             let name = r
@@ -394,7 +401,7 @@ impl Session {
         let file = r.file.clone();
         let (send, rx) = mpsc::channel();
         background::spawn(move || {
-            let result = persist(&file, &record, drafts, remove)
+            let result = persist(&file, record, &state, drafts, remove)
                 .map_err(|e| winc_i18n::t!("ohos-workspace-write", error = e.to_string()));
             let _ = send.send(result);
         });
@@ -408,14 +415,16 @@ impl Session {
 
 fn persist(
     file: &Path,
-    record: &Record,
+    mut record: Record,
+    state: &winc_config::State,
     drafts: Vec<Snapshot>,
     remove: Vec<PathBuf>,
 ) -> std::io::Result<()> {
     for draft in drafts {
         draft.write()?;
     }
-    let bytes = serde_json::to_vec(record)?;
+    record.desktop = serde_json::from_str(&state.to_json())?;
+    let bytes = serde_json::to_vec(&record)?;
     let tmp = file.with_extension("tmp");
     fs::write(&tmp, bytes)?;
     fs::File::open(&tmp)?.sync_all()?;

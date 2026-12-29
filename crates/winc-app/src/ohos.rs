@@ -323,7 +323,7 @@ impl Session {
             self.error = error;
         }
         let draw = self.desktop.pump();
-        self.restore_positions();
+        self.migrate_positions();
         if let Some(doc) = self.desktop.editor().active().filter(|d| d.is_pending()) {
             if !self.loading.is_some_and(|(id, _)| id == doc.id) {
                 self.loading = Some((doc.id, std::time::Instant::now()));
