@@ -8,6 +8,7 @@ use tempfile::{TempDir, tempdir};
 use winc_config::files::canonicalize;
 use winc_core::{Lines, Selection};
 use winc_editor::{Command, Document, Encoding};
+use winc_keymap::Action;
 
 fn sandbox() -> (TempDir, PathBuf) {
     let dir = tempdir().unwrap();
@@ -91,7 +92,8 @@ fn shortcut(s: &mut Session, key: &str, shift: bool) -> State {
 }
 
 fn new(s: &mut Session) -> DocumentId {
-    shortcut(s, "n", false);
+    super::new_file(s);
+    send(s, Event::Poll);
     assert!(active(s).path.is_none());
     active(s).id
 }
@@ -100,15 +102,25 @@ fn next_tab(s: &mut Session) {
     if cfg!(target_os = "macos") {
         shortcut(s, "]", true);
     } else {
-        shortcut(s, "pageDown", false);
+        s.desktop.key("right", false, false, true, true);
+        s.desktop.key("right", false, false, false, false);
+        send(s, Event::Poll);
     }
     wait(s);
 }
 
+// 默认 IDEA 方案通过命令面板打开选择器，按界面上的命令名称搜索。
+fn palette(s: &mut Session, action: Action) -> State {
+    shortcut(s, "a", true);
+    input(s, action.title());
+    s.press("enter", false, false);
+    send(s, Event::Poll)
+}
+
 fn open_grant(s: &mut Session, grant: Grant) {
-    let panel = shortcut(s, "o", false)
+    let panel = palette(s, Action::OpenFile)
         .panel
-        .expect("打开文件的快捷键未请求选择器");
+        .expect("打开文件命令未请求选择器");
     assert_eq!(panel.kind, "file");
     send(s, Event::Picked { grant: Some(grant) });
     wait(s);
@@ -121,29 +133,22 @@ fn open(s: &mut Session, file: &Path) -> DocumentId {
 }
 
 fn folder(s: &mut Session, root: &Path) {
-    // macOS 默认键位没有“打开目录”组合键，直接交回系统选择器授予的目录。
-    #[cfg(target_os = "macos")]
-    {
-        s.desktop.authorize(root, true);
-        s.disk.register(grant(root), true);
-        s.desktop.folder(root).unwrap();
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        shortcut(s, "k", false);
-        assert_eq!(shortcut(s, "o", false).panel.unwrap().kind, "folder");
-        send(
-            s,
-            Event::Picked {
-                grant: Some(grant(root)),
-            },
-        );
-    }
+    assert_eq!(palette(s, Action::OpenFolder).panel.unwrap().kind, "folder");
+    send(
+        s,
+        Event::Picked {
+            grant: Some(grant(root)),
+        },
+    );
     assert_eq!(s.desktop.editor().root(), Some(root));
 }
 
 fn quick_open(s: &mut Session, file: &Path) -> DocumentId {
-    shortcut(s, "p", false);
+    shortcut(s, if cfg!(target_os = "macos") { "o" } else { "n" }, true);
+    choose_file(s, file)
+}
+
+fn choose_file(s: &mut Session, file: &Path) -> DocumentId {
     shortcut(s, "a", false);
     let query = file.file_name().unwrap().to_str().unwrap();
     input(s, query);
@@ -176,9 +181,9 @@ fn save(s: &mut Session) {
 }
 
 fn save_as(s: &mut Session, file: &Path) {
-    let panel = shortcut(s, "s", true)
+    let panel = palette(s, Action::SaveAs)
         .panel
-        .expect("另存为快捷键未请求选择器");
+        .expect("另存为命令未请求选择器");
     assert_eq!(panel.kind, "save");
     send(
         s,
@@ -208,7 +213,10 @@ fn folder_and_file_picker_resolve_the_same_chinese_path() {
     assert_eq!(open(&mut s, &path), picked);
     assert_eq!(s.desktop.editor().tabs().len(), count);
     assert_eq!(s.disk.grants.len(), 2);
-    assert_eq!(shortcut(&mut s, "o", false).panel.unwrap().kind, "file");
+    assert_eq!(
+        palette(&mut s, Action::OpenFile).panel.unwrap().kind,
+        "file"
+    );
     send(&mut s, Event::Picked { grant: None });
     assert_eq!(active(&s).id, picked);
     rejected(
@@ -269,7 +277,7 @@ fn edits_and_tab_switches_while_saving_keep_the_new_revision_dirty() {
     s.press("s", true, false);
     assert!(s.desktop.busy());
     s.desktop.commit("追加".into());
-    s.press("n", true, false);
+    super::new_file(&mut s);
     let other = active(&s).id;
     assert_ne!(other, id);
     wait(&mut s);
@@ -1037,4 +1045,67 @@ fn stale_desktop_state_does_not_grant_access_or_restore_a_revoked_file() {
     let saved: Value = serde_json::from_slice(&fs::read(&state_file).unwrap()).unwrap();
     assert!(saved["desktop"]["places"].is_null());
     assert!(saved["desktop"]["standalone"].is_null());
+}
+
+#[test]
+fn upper_case_input_in_project_search_keeps_focus_but_two_shift_taps_open_files() {
+    let (_dir, base) = sandbox();
+    let root = base.join("仓库");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("text.rs"), "ProjectSearch").unwrap();
+    let mut s = fresh(&base.join("private"));
+    folder(&mut s, &root);
+    shortcut(&mut s, "f", true);
+    let shift = |s: &mut Session, down| s.desktop.key("shift", false, down, false, down);
+    for (first, rest) in [("P", "roject"), ("S", "earch")] {
+        shift(&mut s, true);
+        input(&mut s, first);
+        shift(&mut s, false);
+        input(&mut s, rest);
+    }
+    assert_eq!(s.desktop.ime_context().text, "ProjectSearch");
+    s.press("escape", false, false);
+    for _ in 0..2 {
+        shift(&mut s, true);
+        shift(&mut s, false);
+    }
+    choose_file(&mut s, &root.join("text.rs"));
+    assert_eq!(content(&s), "ProjectSearch");
+}
+
+#[test]
+fn restored_workspace_reveals_the_active_nested_file_only_when_enabled() {
+    let (_dir, base) = sandbox();
+    let root = base.join("仓库");
+    let file = root.join("src/编辑器/definition.rs");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "fn main() {}").unwrap();
+    for enabled in [true, false] {
+        let private = base.join(enabled.to_string());
+        let mut s = fresh(&private);
+        folder(&mut s, &root);
+        quick_open(&mut s, &file);
+        shutdown(s);
+        if !enabled {
+            fs::write(
+                private.join("config.json"),
+                r#"{"tree":{"autoReveal":false}}"#,
+            )
+            .unwrap();
+        }
+        let (mut s, _) = boot(&private);
+        send(
+            &mut s,
+            Event::Restore {
+                grants: vec![grant(&root)],
+            },
+        );
+        wait(&mut s);
+        assert_eq!(active(&s).path.as_deref(), Some(file.as_path()));
+        let workspace = s.desktop.editor().workspace.as_ref().unwrap();
+        assert_eq!(
+            workspace.selected_entry().is_some_and(|e| e.path == file),
+            enabled
+        );
+    }
 }

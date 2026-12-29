@@ -5,8 +5,6 @@ use super::*;
 impl App {
     /// 在启动模块或比较配置差异之前应用宿主限制，保留编辑和内置格式化选项。
     pub(crate) fn limit_embedded_services(config: &mut Config) {
-        // 内嵌窗口从系统选择器打开文件，初次启动采用有独立打开文件快捷键的方案。
-        config.keymap.get_or_insert_with(|| "vscode".to_owned());
         config.terminal_enabled = Some(false);
         config.git_enabled = Some(false);
         config.remote_enabled = Some(false);
@@ -59,13 +57,16 @@ mod tests {
     }
 
     #[test]
-    fn default_shortcuts_do_not_replace_a_user_preset() {
-        let mut config = Config::default();
-        App::limit_embedded_services(&mut config);
-        assert_eq!(config.keymap.as_deref(), Some("vscode"));
-        config.keymap = Some("idea".into());
-        App::limit_embedded_services(&mut config);
-        assert_eq!(config.keymap.as_deref(), Some("idea"));
+    fn embedded_window_follows_the_desktop_keymap_and_search_style() {
+        use winc_config::SearchStyle;
+        let mut app = embedded_app();
+        assert_eq!(app.config.keymap, Config::default().keymap);
+        assert_eq!(app.search_style(), SearchStyle::Dialog);
+        app.config.keymap = Some("vscode".into());
+        App::limit_embedded_services(&mut app.config);
+        assert_eq!(app.search_style(), SearchStyle::Sidebar);
+        app.config.find_in_files = Some(SearchStyle::Dialog);
+        assert_eq!(app.search_style(), SearchStyle::Dialog);
     }
 
     #[test]

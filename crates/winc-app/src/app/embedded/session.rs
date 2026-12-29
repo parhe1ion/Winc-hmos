@@ -102,6 +102,7 @@ impl Embedded {
     /// 恢复会话时，重新加载上次已打开的标签。
     pub fn resume_tabs(&mut self) {
         self.app.load_at_launch(Vec::new());
+        self.app.reveal_restored();
         if self.app.editor.panes.is_split() {
             self.app.relayout();
         }

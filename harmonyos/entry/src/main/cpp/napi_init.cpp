@@ -73,7 +73,9 @@ void Draw()
     if (!window || surface.width <= 0 || surface.height <= 0) {
         return;
     }
+#ifndef NDEBUG
     const auto start = std::chrono::steady_clock::now();
+#endif
     const auto *pixels = winc_draw(surface.width, surface.height, surface.density);
     if (!pixels) {
         OH_LOG_Print(LOG_APP, LOG_ERROR, 0, TAG, "CPUI 离屏绘制失败");
@@ -104,11 +106,13 @@ void Draw()
         OH_LOG_Print(LOG_APP, LOG_ERROR, 0, TAG, "提交失败 %{public}d", result);
         return;
     }
+#ifndef NDEBUG
     const auto elapsed = std::chrono::steady_clock::now() - start;
     const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
     OH_LOG_Print(LOG_APP, LOG_INFO, 0, TAG,
         "CPUI 已提交 %{public}d × %{public}d，缩放 %{public}.2f，耗时 %{public}lld us",
         surface.width, surface.height, surface.density, static_cast<long long>(micros));
+#endif
 }
 
 void Reset()

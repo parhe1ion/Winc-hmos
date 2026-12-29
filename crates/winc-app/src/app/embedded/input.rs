@@ -91,12 +91,19 @@ impl Embedded {
 
     /// 提交键入或选中的文字。
     pub fn commit(&mut self, text: String) {
+        // 普通字符由输入法直接交给宿主，桌面键盘分发不会收到打断 Shift 连按的字母键。
+        if !text.is_empty() {
+            self.app.input.taps = Default::default();
+        }
         self.app.on_ime(Ime::Commit(text));
     }
 
     /// 显示组合中的文字，空值取消本次组字。
     pub fn preview(&mut self, text: String) {
         let caret = text.len();
+        if caret > 0 {
+            self.app.input.taps = Default::default();
+        }
         self.app.on_ime(Ime::Preedit(text, Some((caret, caret))));
     }
 

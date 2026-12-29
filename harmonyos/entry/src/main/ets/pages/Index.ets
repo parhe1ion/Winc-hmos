@@ -25,6 +25,7 @@ struct Index {
   private quitting: boolean = false;
   private polling: number = -1;
   private writing: number = -1;
+  private moving: number = -1;
   private dirtySince: number = 0;
   private firstScroll: boolean = true;
   @State private launchError: ResourceStr = '';
@@ -68,6 +69,16 @@ struct Index {
       this.send({ op: 'state' });
     }
   }
+
+  // 窗口移动不会重建绘图表面。把同一帧的窗口与组件位置变化合并后再读取屏幕坐标。
+  private moved = (): void => {
+    if (this.ready && this.visiblePage && this.active && this.moving === -1) {
+      this.moving = setTimeout(() => {
+        this.moving = -1;
+        this.syncIme();
+      }, 16);
+    }
+  };
 
   private focus(): void {
     if (this.visiblePage && this.ready && !this.picking) {
@@ -188,6 +199,7 @@ struct Index {
       this.win = this.host.windowStage.getMainWindowSync();
       this.win.on('windowWillClose', this.closing);
       this.host.windowStage.on('windowStageEvent', this.stageChanged);
+      this.win.on('windowRectChange', this.moved);
     } catch {
       this.message($r('app.string.stage_error'));
     }
@@ -199,12 +211,15 @@ struct Index {
     try {
       this.host.windowStage.off('windowStageEvent', this.stageChanged);
       this.win?.off('windowWillClose', this.closing);
+      this.win?.off('windowRectChange', this.moved);
     } catch {
       hilog.warn(0, 'WincCPUI', '窗口已关闭，无法移除监听');
     }
     this.ime.blur();
     this.flush(true);
     clearTimeout(this.polling);
+    clearTimeout(this.moving);
+    this.moving = -1;
     this.ready = false;
     this.win = undefined;
   }
@@ -373,7 +388,7 @@ struct Index {
         .onAreaChange((_old: Area, area: Area) => {
           this.left = Number(area.globalPosition.x);
           this.top = Number(area.globalPosition.y);
-          this.syncIme();
+          this.moved();
         })
         .onMouse((event: MouseEvent) => this.mouse(event))
         .onHover((inside: boolean) => {

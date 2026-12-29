@@ -7,6 +7,15 @@ use super::*;
 use tempfile::{TempDir, tempdir};
 use winc_core::{Lines, Selection};
 
+fn new_file(s: &mut Session) {
+    if cfg!(target_os = "macos") {
+        s.press("n", true, false);
+    } else {
+        s.desktop.key("insert", false, false, true, true);
+        s.desktop.key("insert", false, false, false, false);
+    }
+}
+
 fn sample(source: &str) -> (TempDir, Session) {
     let dir = tempdir().unwrap();
     // 直接用绘制后的光标矩形做命中测试，取布局终点的坐标。
@@ -17,7 +26,7 @@ fn sample(source: &str) -> (TempDir, Session) {
     .unwrap();
     let mut s = Session::new(dir.path(), false).unwrap();
     s.dispatch(Event::Restore { grants: vec![] });
-    s.press("n", true, false);
+    new_file(&mut s);
     let doc = s.desktop.editor_mut().active_mut().unwrap();
     assert!(doc.path.is_none());
     if !source.is_empty() {
@@ -115,7 +124,7 @@ fn clipboard_callbacks_do_not_edit_another_tab() {
     s.press("x", true, false);
     let clipboard = s.state().clipboard.unwrap();
     assert_eq!(clipboard.text.as_deref(), Some("剪切文字"));
-    s.press("n", true, false);
+    new_file(&mut s);
     s.dispatch(Event::Clipboard {
         id: clipboard.id,
         success: true,
@@ -132,13 +141,14 @@ fn clipboard_callbacks_do_not_edit_another_tab() {
 #[test]
 fn close_prompt_can_cancel_or_discard_an_unsaved_tab() {
     let (_dir, mut s) = sample("草稿");
+    let close = if cfg!(target_os = "macos") { "w" } else { "f4" };
     let id = s.desktop.editor().active().unwrap().id;
-    s.press("w", true, false);
+    s.press(close, true, false);
     s.press("escape", false, false);
     s.dispatch(Event::Poll);
     assert_eq!(content(&s), "草稿");
     assert!(s.desktop.editor().document(id).unwrap().is_dirty());
-    s.press("w", true, false);
+    s.press(close, true, false);
     s.press("d", true, false);
     s.dispatch(Event::Poll);
     assert!(s.desktop.editor().document(id).is_none());
