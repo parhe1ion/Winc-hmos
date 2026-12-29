@@ -3481,6 +3481,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "winc-ohos"
+version = "0.0.0"
+dependencies = [
+ "cpui-render",
+ "winc-syntax",
+ "winc-theme",
+]
+
+[[package]]
 name = "winc-preview"
 version = "0.0.0"
 dependencies = [

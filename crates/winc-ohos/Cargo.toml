@@ -1,0 +1,20 @@
+[package]
+name = "winc-ohos"
+description = "鸿蒙 PC 原型：用 CPUI 离屏绘制只读的 Rust 源码。"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+cpui-render.workspace = true
+winc-syntax.workspace = true
+winc-theme.workspace = true
+
+[lints]
+workspace = true
