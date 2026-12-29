@@ -35,6 +35,35 @@ fn files(search: &ProjectSearch) -> Vec<&str> {
     search.results.iter().map(|f| f.relative.as_str()).collect()
 }
 
+#[cfg(unix)]
+#[test]
+fn authorized_search_rechecks_replaced_files_when_refreshing() {
+    use std::os::unix::fs::symlink;
+    let base = scratch("authorized-refresh");
+    let root = base.join("root");
+    write(&root, "first", b"needle");
+    write(&root, "second", b"needle");
+    write(&base, "other", b"needle outside");
+    let mut search = ProjectSearch::default();
+    search.start_project(&root, Rules::default(), &query("needle"), Vec::new(), || {});
+    search.wait();
+    assert_eq!(search.total(), 2);
+    for file in ["first", "second"] {
+        fs::remove_file(root.join(file)).unwrap();
+        symlink(base.join("other"), root.join(file)).unwrap();
+    }
+    search.refresh_file(&root.join("first"), None);
+    assert_eq!(files(&search), ["second"]);
+    assert!(search.refresh_files([
+        (root.join("second"), None),
+        (base.join("other"), None),
+        (root.join("../other"), None),
+    ]));
+    search.wait();
+    assert!(search.results.is_empty());
+    fs::remove_dir_all(base).unwrap();
+}
+
 /// 包含与排除的 glob 决定搜索和「全部替换」改动哪些文件。
 #[test]
 fn include_and_exclude_globs() {

@@ -366,7 +366,18 @@ impl FileIndex {
 
     /// 文件表是否正是为 `root` 和附加的目录 `extra` 建的。
     pub fn covers(&self, root: &Path, extra: &[PathBuf]) -> bool {
-        self.root.as_deref() == Some(root) && self.extra.iter().map(|(_, folder)| folder).eq(extra)
+        self.project.is_none()
+            && self.root.as_deref() == Some(root)
+            && self.extra.iter().map(|(_, folder)| folder).eq(extra)
+    }
+
+    /// 只在根目录和授权项目的排除规则均一致时复用索引。
+    pub fn covers_project(&self, root: &Path, rules: &Rules) -> bool {
+        self.root.as_deref() == Some(root)
+            && self
+                .project
+                .as_ref()
+                .is_some_and(|current| current.patterns() == rules.patterns())
     }
 
     /// 把 `job` 交给后台线程执行，并取消正在进行的任务。
@@ -666,6 +677,10 @@ impl FileIndex {
 
     /// 把 `opened` 中在工作区里、文件表中没有的路径记为可查找的文件（排在文件表之后）。
     fn keep_opened<'a>(&mut self, opened: impl Iterator<Item = &'a Path>) {
+        // 历史记录可能属于上次授权，或指向被链接替换的路径。只列出本次项目索引中的项。
+        if self.project.is_some() {
+            return;
+        }
         let mut missing = std::mem::take(&mut self.opened);
         missing.clear();
         missing.extend(

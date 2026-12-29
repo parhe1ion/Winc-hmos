@@ -948,6 +948,16 @@ impl App {
             return false;
         }
         match action {
+            Action::NewWindow
+            | Action::Restart
+            | Action::MoveToNewWindow
+            | Action::CopyToNewWindow
+            | Action::OpenProject
+            | Action::SaveProjectAs
+                if self.is_embedded() =>
+            {
+                return false;
+            }
             Action::Save | Action::SaveWithoutFormatting | Action::SaveAs
                 if self.editor.active().is_some_and(|doc| doc.terminal) =>
             {

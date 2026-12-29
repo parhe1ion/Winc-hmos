@@ -619,6 +619,10 @@ impl App {
     ///
     /// `App` 的实际焦点只在这里改写，绘制后台窗格时临时隐藏。
     pub(in crate::app) fn set_focus(&mut self, focus: Focus) {
+        #[cfg(feature = "embedded")]
+        if self.focus != focus {
+            self.cancel_clipboard_target();
+        }
         // 焦点交还正文时结束查找对选区的管理。切换标签时，查找条可能仍属于上一个文档。
         if focus == Focus::Editor {
             self.bars.find.selected_match = None;
@@ -1080,6 +1084,8 @@ impl App {
                     self.delete_entries(paths, permanent);
                 }
             }
+            #[cfg(feature = "embedded")]
+            UserEvent::DeleteAuthorized(entries) => self.delete_authorized(entries),
             UserEvent::DeleteTheme(path) => self.delete_theme(&path),
             UserEvent::Formatted => self.poll_formatting(),
             UserEvent::HttpDone => self.poll_http(),

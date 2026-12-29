@@ -3,6 +3,7 @@
 format-task-format = Format
 format-task-fix = Fix
 format-cancelled = Cancelled
+format-external-unavailable = External formatters are unavailable in this window. Use the built-in JSON commands.
 
 ## Formatter rows in Settings.
 

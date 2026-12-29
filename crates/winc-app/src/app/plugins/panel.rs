@@ -8,6 +8,7 @@ use winc_editor::DocumentId;
 
 use super::*;
 use crate::app::animation::SIDEBAR_ANIMATION;
+use crate::app::input::keyboard::KeyEvent;
 use winc_theme::{ISLAND_GAP, TOP_BAR};
 
 /// 面板没有调整过时的宽度（逻辑像素）。
@@ -311,7 +312,7 @@ impl App {
     }
 
     /// 处理键盘焦点在面板页面上时的按键 `event`，见 [`App::on_key_docked_page`]。
-    pub(in crate::app) fn on_key_panel_page(&mut self, event: &winit::event::KeyEvent) {
+    pub(in crate::app) fn on_key_panel_page(&mut self, event: &KeyEvent) {
         self.on_key_docked_page(self.shown_panel_page(), event);
     }
 

@@ -9,7 +9,6 @@
 
 use std::time::{Duration, Instant};
 
-use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use cpui_render::Rect;
@@ -19,6 +18,7 @@ use winc_pty::protocol::Line;
 use super::tab::{Point, Selection, Unit, col_at, logical_text};
 use super::{App, Focus, Request, header_height};
 use crate::app::editor::find::{MAX_SEED_CHARS, single_line_seed};
+use crate::app::input::keyboard::KeyEvent;
 use crate::field::TextField;
 use winc_theme::TAB_HEIGHT;
 

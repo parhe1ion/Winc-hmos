@@ -24,6 +24,18 @@ fn selected(app: &App) -> Option<(String, (usize, usize))> {
     Some((selected.text(), selected.range))
 }
 
+#[cfg(all(target_os = "linux", feature = "embedded"))]
+#[test]
+fn embedded_selection_skips_the_x11_clipboard() {
+    let (mut app, dir) = open("embedded-selection", "a.txt", "abc");
+    app.host = Some(Default::default());
+    app.editor.active_mut().unwrap().selection = Selection::new(0, 3);
+    app.share_primary_selection();
+    assert!(app.window.primary.is_none());
+    assert!(app.clipboard.primary.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn the_editor_selection_is_read_by_utf16_offsets() {
     let (mut app, dir) = open("ax-editor", "a.txt", "😀 你好 world\n");

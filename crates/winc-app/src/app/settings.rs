@@ -11,6 +11,8 @@ mod choices;
 mod debug;
 pub(in crate::app) mod diagnostics;
 mod editor_requests;
+#[cfg(feature = "embedded")]
+mod embedded;
 mod fields;
 mod fold;
 mod fonts;
@@ -321,12 +323,12 @@ impl App {
         self.settings.cache = None;
     }
 
-    /// 打开设置；窗口模式下请求打开或聚焦全局单例的独立「设置」窗口，无头测试下在当前窗口内打开浮层。
+    /// 打开设置。独立窗口共用一个设置窗口，嵌入窗口和无界面测试在当前窗口内打开浮层。
     pub(crate) fn open_settings(&mut self) {
         self.open_settings_target(crate::winc::SettingsTarget::Default);
     }
 
-    /// 打开设置并定位到 `target`；窗口模式下路由到全局单例独立设置窗口，无头测试下在当前窗口打开。
+    /// 打开设置并定位到 `target` 指定的分类页、设置项或插件页。
     pub(crate) fn open_settings_target(&mut self, target: crate::winc::SettingsTarget) {
         if !self.is_settings_window() && self.window.handle.is_some() {
             self.link
@@ -454,15 +456,16 @@ impl App {
         self.reset_lsp_settings();
         self.settings.integration = crate::shell_integration::read();
         self.refresh_changed_settings();
-        // 列出字体要读取字体文件，先在后台读好，打开字体菜单时不必等待；「默认 Shell」菜单中的
-        // shell 同样在后台检测。
+        // 列出字体要读取字体文件，先在后台读好，打开字体菜单时不必等待。
         std::thread::spawn(cpui_render::installed_fonts);
-        self.detect_terminal_shells();
-        // 能否找到工具取决于用户 shell 中的 `PATH`，因此在后台获取该环境，取到之后再补上提醒。
-        if let Some(proxy) = self.link.proxy.clone() {
-            self.format.formatter.prepare(move || {
-                let _ = proxy.send_event(UserEvent::FormatterReady);
-            });
+        // 只有独立桌面窗口需要列出系统 shell 并读取登录环境，供工具列表检查可用程序。
+        if !self.is_embedded() {
+            self.detect_terminal_shells();
+            if let Some(proxy) = self.link.proxy.clone() {
+                self.format.formatter.prepare(move || {
+                    let _ = proxy.send_event(UserEvent::FormatterReady);
+                });
+            }
         }
         self.set_focus(Focus::Settings);
         self.set_hover(Hover::None);

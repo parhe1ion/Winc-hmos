@@ -381,17 +381,16 @@ impl App {
         }
     }
 
-    /// 创建一段时长为 `duration` 的动画时钟，并按窗口所在显示器更新帧间隔 `frame_interval`。
-    ///
-    /// 没有窗口，或动态效果已关闭（见 [`App::animations_on`]）时返回 `None`，调用方应直接跳到
-    /// 动画终点。
+    /// 创建时长为 `duration` 的动画时钟。独立窗口按显示器刷新率更新帧间隔，嵌入窗口沿用计时器间隔。
+    /// 无界面或关闭动态效果时返回 `None`，调用方直接跳到动画终点。
     pub(super) fn clock(&mut self, duration: Duration) -> Option<Clock> {
-        let window = self.window.handle.as_ref()?;
-        if !self.animations_on() {
+        if !self.has_ui() || !self.animations_on() {
             return None;
         }
 
-        self.frame.frame_interval = frame_interval(window);
+        if let Some(window) = &self.window.handle {
+            self.frame.frame_interval = frame_interval(window);
+        }
         Some(Clock::new(duration))
     }
 

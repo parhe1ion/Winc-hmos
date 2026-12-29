@@ -1417,11 +1417,8 @@ impl App {
         });
         self.set_hover(Hover::None);
 
-        if in_window
-            || !cfg!(target_os = "macos")
-            || self.window.handle.is_none()
-            || self.discovering()
-        {
+        let native = cfg!(target_os = "macos") && self.window.handle.is_some();
+        if in_window || !native || self.discovering() {
             let rows = self.popup_rows(&entries, context, &mut 0);
             if let Some(menu) = &mut self.overlays.context_menu {
                 let mut popup = PopupMenu::new(rows, at, right_aligned);

@@ -48,6 +48,18 @@ impl GlobalSearch {
 }
 
 impl App {
+    /// 宿主只通过已打开文档的受检保存流程写盘。先核对全部目标，避免只改了一部分。
+    fn replacement_needs_open_files(&self) -> bool {
+        self.restricted_workspace()
+            && self
+                .panels
+                .global
+                .engine
+                .results
+                .iter()
+                .any(|file| self.result_document_index(&file.path).is_none())
+    }
+
     /// 弹出确认框，用户确认后执行全部替换。
     ///
     /// 未打开的文件会直接写回磁盘且无法撤销，因此须先确认；确认后经事件循环进入
@@ -71,6 +83,8 @@ impl App {
             self.flash(t!("workspace-replace-all-remote-failed"));
         } else if g.engine.total() == 0 {
             self.flash(t!("workspace-replace-all-nothing"));
+        } else if self.replacement_needs_open_files() {
+            self.flash(t!("workspace-replace-open-required"));
         } else {
             self.confirm_replace_all();
         }
@@ -80,13 +94,13 @@ impl App {
 
     /// 弹出全部替换的确认框。
     ///
-    /// 主文本写明文件数、匹配数和替换文字，说明文本提示操作无法撤销。
+    /// 主文本写明文件数、匹配数和替换文字，说明文本提示写盘和撤销方式。
     /// 「替换」为默认按钮（`↩`），「取消」对应 `Esc`。
     fn confirm_replace_all(&mut self) {
         let g = &self.panels.global;
         let version = g.engine.version();
         let replacement = g.replace.text().to_owned();
-        if self.window.handle.is_some() {
+        if self.has_ui() {
             use crate::app::AlertButton;
             let total = g.engine.total();
             let files = g.engine.results.len();
@@ -109,7 +123,11 @@ impl App {
                 AlertButton::new(t!("workspace-replace-all-button")),
                 AlertButton::cancel(t!("common-cancel")),
             ];
-            let warning = t!("workspace-replace-all-warning");
+            let warning = if self.restricted_workspace() {
+                t!("workspace-replace-open-save")
+            } else {
+                t!("workspace-replace-all-warning")
+            };
             self.show_alert(&message, warning, buttons, None, move |index, _| {
                 (index == 0).then(|| UserEvent::ReplaceAllConfirmed(version, replacement.clone()))
             });
@@ -148,6 +166,10 @@ impl App {
         let Some(query) = self.panels.global.engine.query().cloned() else {
             return;
         };
+        if self.replacement_needs_open_files() {
+            self.flash(t!("workspace-replace-open-required"));
+            return;
+        }
         // 只替换结果列表中剩余的匹配；用户已从结果中移除的不替换。结果替换完就作废（最后重新
         // 搜索），直接取走，不复制；引擎随即清空，结果行跟着重排，即使之后没能重新搜索也不会
         // 指向已取走的结果。
@@ -309,6 +331,10 @@ impl App {
         };
         let replacement = self.panels.global.replace.text().to_owned();
         let (open, closed) = self.split_open(files.into_iter());
+        if self.restricted_workspace() && !closed.is_empty() {
+            self.flash(t!("workspace-replace-open-required"));
+            return;
+        }
         let mut written = Vec::new();
         for (index, target) in open {
             self.replace_open_result(index, &query, &replacement, &target);

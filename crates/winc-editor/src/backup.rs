@@ -330,11 +330,15 @@ impl Backup {
     ///
     /// 同 [`Backup::text`]；这时不读对应的文件。
     pub fn read(&self) -> io::Result<BackupRead> {
+        self.read_with(&crate::editorconfig::Scope::Desktop)
+    }
+
+    fn read_with(&self, scope: &crate::editorconfig::Scope) -> io::Result<BackupRead> {
         let text = self.text()?;
         let file = (self.path.as_deref()).filter(|path| winc_backend::fs::exists(path));
         let file = file.map(|path| {
             let path = crate::canonical_path(path);
-            let opened = Document::read(&path, false, None, None);
+            let opened = Document::read(&path, false, None, None, scope);
             (path, opened)
         });
         Ok(BackupRead { text, file })
@@ -456,8 +460,17 @@ impl Editor {
     /// 保留不变。读磁盘就在调用的线程上进行，见 [`Editor::restore_backup_with`]。
     pub fn restore_backup(&mut self, backup: &Backup) -> Option<(usize, bool)> {
         // 读完这一个备份就恢复、释放，不和其他备份的内容同时留在内存里。
-        let read = backup.read().ok()?;
+        let read = self.read_backup(backup).ok()?;
         Some(self.restore_backup_with(backup, read))
+    }
+
+    /// 读取备份和对应文件时，按当前编辑器的工作区范围查找 `.editorconfig`。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`Backup::read`]。
+    pub fn read_backup(&self, backup: &Backup) -> io::Result<BackupRead> {
+        backup.read_with(&self.config_scope)
     }
 
     /// 同 [`Editor::restore_backup`]，用已经读好的 `read`，不访问备份和对应的文件。
@@ -490,7 +503,12 @@ impl Editor {
             }
             (Some(path), None) => {
                 let id = self.allocate_id();
-                let doc = Document::missing(id, path.clone(), backup.mtime);
+                let doc = Document::missing_with_scope(
+                    id,
+                    path.clone(),
+                    backup.mtime,
+                    self.config_scope.clone(),
+                );
                 (Some(self.insert_tab(doc)), false)
             }
             (None, _) => (None, false),

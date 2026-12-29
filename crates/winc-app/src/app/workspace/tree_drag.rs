@@ -372,6 +372,10 @@ impl App {
         let Some(ws) = &self.editor.workspace else {
             return;
         };
+        if !ws.permits_path(path) {
+            self.rescan_tree_paths(&[path.to_owned()]);
+            return;
+        }
         let Some(index) = ws.rows().iter().position(|e| e.path == path) else {
             return;
         };
@@ -522,10 +526,14 @@ impl App {
         };
         let remote =
             winc_backend::is_remote(&dir) || paths.iter().any(|path| winc_backend::is_remote(path));
+        let check = self.tree_path_check();
         let copy = move |copying: &winc_editor::Copying| {
             let (mut copies, mut failures) = (Vec::new(), Vec::new());
             for from in &paths {
-                match winc_editor::copy_entry(&root, from, &dir, copying) {
+                let result = check(from)
+                    .and_then(|()| check(&dir))
+                    .and_then(|()| winc_editor::copy_entry(&root, from, &dir, copying));
+                match result {
                     Ok(copy) => copies.push(copy),
                     // 取消之后其余各项不再复制，也不算失败。
                     Err(_) if copying.is_cancelled() => break,
@@ -580,7 +588,7 @@ impl App {
     /// 配置项 `tree.confirmDragAndDrop` 为 `false`（提示框上勾选过「不再询问」）时不询问，
     /// 直接移动。
     fn ask_move(&mut self, paths: Vec<PathBuf>, dir: PathBuf) {
-        if self.config.confirm_drag_and_drop != Some(false) && self.window.handle.is_some() {
+        if self.config.confirm_drag_and_drop != Some(false) && self.has_ui() {
             use crate::app::AlertButton;
 
             let to = winc_editor::display_name(&dir);
@@ -607,7 +615,7 @@ impl App {
             return;
         }
 
-        // 不需要询问、没有窗口（测试中）时直接移动。
+        // 已关闭拖动确认或没有交互界面时直接移动。
         self.move_entries(&paths, &dir);
     }
 
@@ -642,9 +650,14 @@ impl App {
             .cloned()
             .collect();
         let into = dir.to_path_buf();
+        let check = self.tree_path_check();
         let relocate = move || {
             let results = (paths.iter())
-                .map(|from| winc_editor::move_at(&root, from, &into))
+                .map(|from| {
+                    check(from)?;
+                    check(&into)?;
+                    winc_editor::move_at(&root, from, &into)
+                })
                 .collect();
             (paths, results)
         };

@@ -175,6 +175,10 @@ impl App {
     }
 
     pub(in crate::app) fn settings_set_switch(&mut self, setting: Setting, on: bool) {
+        #[cfg(feature = "embedded")]
+        if on && self.reject_embedded_setting(setting) {
+            return;
+        }
         if !on && matches!(setting, Setting::PluginsModule) {
             self.after_page_messages(None, None, |app| {
                 app.apply_switch(Setting::PluginsModule, false)

@@ -180,10 +180,10 @@ impl Document {
             return false;
         };
         let mut config = if to.is_some() {
-            editorconfig::lookup(path)
+            self.config_scope.lookup(path)
         } else {
             // 界面线程上不能读远端的配置，沿用打开文件时读到的。
-            if let Some(config) = editorconfig::lookup_ready(path) {
+            if let Some(config) = self.config_scope.lookup_ready(path) {
                 self.editorconfig = config;
             }
             self.editorconfig.clone()

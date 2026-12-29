@@ -136,6 +136,7 @@ pub struct Editor {
     indent_defaults: (Option<bool>, Option<usize>),
     /// 新建未命名文件的默认编码（`files.encoding`，默认 UTF-8）。
     default_encoding: Encoding,
+    config_scope: editorconfig::Scope,
 }
 
 impl Default for Editor {
@@ -165,11 +166,20 @@ impl Default for Editor {
             language_defaults: None,
             indent_defaults: (None, None),
             default_encoding: Encoding::Utf8,
+            config_scope: editorconfig::Scope::Desktop,
         }
     }
 }
 
 impl Editor {
+    /// 宿主负责核实文件的访问权。选定工作区之前，单个文件跳过 `.editorconfig`。
+    pub fn for_authorized_files() -> Self {
+        Self {
+            config_scope: editorconfig::Scope::Authorized(std::sync::Weak::new()),
+            ..Self::default()
+        }
+    }
+
     /// 未指定缩进宽度时，一个 Tab 字符占用的列数。
     pub const DEFAULT_TAB_WIDTH: usize = 4;
 
@@ -357,6 +367,7 @@ impl Editor {
         let doc = self.documents.get(index).filter(|d| d.is_pending())?;
         Some(LoadJob {
             id: doc.id,
+            config_scope: self.config_scope.clone(),
             path: doc.path.clone()?,
             as_text: doc.reads_as_text(),
             hex: doc.reads_as_hex(),
@@ -775,6 +786,7 @@ impl Editor {
     }
 
     fn configure_document(&self, document: &mut Document) {
+        document.config_scope = self.config_scope.clone();
         if let Some(types) = &self.file_associations {
             document.update_language(Some(types));
         }
@@ -1297,6 +1309,7 @@ fn stash_annotations(bookmarks: &mut BookmarkMap, folds: &mut FoldMap, document:
 #[derive(Debug)]
 pub struct LoadJob {
     id: DocumentId,
+    config_scope: editorconfig::Scope,
     path: PathBuf,
     /// 是否把图片和二进制文件也按文本读入（「以文本方式打开」）。
     as_text: bool,
@@ -1330,6 +1343,7 @@ impl LoadJob {
                 self.as_text,
                 self.encoding,
                 Some(&self.progress),
+                &self.config_scope,
             )
         };
         self.with_opened(opened)
@@ -1380,6 +1394,7 @@ fn replace_document(
     associations: Option<&winc_syntax::FileAssociations>,
 ) {
     fresh.revision += slot.revision + 1;
+    fresh.config_scope = slot.config_scope.clone();
     if fresh.path == slot.path {
         fresh.opened_path = slot.opened_path.take();
     }

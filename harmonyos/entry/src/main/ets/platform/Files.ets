@@ -26,6 +26,8 @@ function localPath(uri: string): string | undefined {
   }
 }
 
+export class LocalFileError extends Error {}
+
 async function grant(uris: string[]): Promise<FileGrant | undefined> {
   const uri = uris[0];
   if (!uri) {
@@ -33,7 +35,7 @@ async function grant(uris: string[]): Promise<FileGrant | undefined> {
   }
   const path = localPath(uri);
   if (!path) {
-    throw new Error('请选择本机的文件或目录');
+    throw new LocalFileError();
   }
   const result: FileGrant = { uri, path, persistent: false };
   try {
@@ -96,7 +98,7 @@ export async function revokeGrant(uri: string): Promise<void> {
   } catch (error) {
     const failure = error as BusinessError<fileShare.PolicyErrorResult[]>;
     if (failure.data?.[0]?.code !== fileShare.PolicyErrorCode.PERMISSION_NOT_PERSISTED) {
-      throw new Error(`撤销文件授权失败，系统错误码 ${failure.code}`);
+      throw new Error(String(failure.code));
     }
   }
 }

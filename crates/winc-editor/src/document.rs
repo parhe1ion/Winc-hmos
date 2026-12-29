@@ -353,6 +353,7 @@ pub struct Document {
     pub detected_indent: Option<Indent>,
     /// `.editorconfig` 对该文件的设置，优先于检测出的缩进。
     pub editorconfig: FileConfig,
+    pub(crate) config_scope: editorconfig::Scope,
     /// 在状态栏为该文件选择的缩进，优先于 `.editorconfig` 和检测出的缩进。
     ///
     /// 仅在本次打开期间有效，不写入任何文件。
@@ -561,6 +562,7 @@ impl Document {
         copy.escape_origin = self.escape_origin.clone();
         copy.detected_indent = self.detected_indent;
         copy.editorconfig = self.editorconfig.clone();
+        copy.config_scope = self.config_scope.clone();
         copy.indent_override = self.indent_override;
         copy.tab_width_override = self.tab_width_override;
         copy.readonly = !self.text_editable();
@@ -603,6 +605,7 @@ impl Document {
             utf16_bom: false,
             detected_indent: None,
             editorconfig: FileConfig::default(),
+            config_scope: editorconfig::Scope::Desktop,
             indent_override: None,
             tab_width_override: None,
             readonly: false,
@@ -813,7 +816,17 @@ impl Document {
     /// `mtime` 是文件存在时的修改时间（记录在备份中）。有值时文件按已删除处理
     /// （[`Document::deleted_on_disk`]），自动保存不重建该文件，用户手动保存时才重新创建。
     pub fn missing(id: DocumentId, path: PathBuf, mtime: Option<Stamp>) -> Self {
+        Self::missing_with_scope(id, path, mtime, editorconfig::Scope::Desktop)
+    }
+
+    pub(crate) fn missing_with_scope(
+        id: DocumentId,
+        path: PathBuf,
+        mtime: Option<Stamp>,
+        scope: editorconfig::Scope,
+    ) -> Self {
         let mut document = Document::empty(id);
+        document.config_scope = scope;
         document.set_path(path);
         document.disk_mtime = mtime;
         document

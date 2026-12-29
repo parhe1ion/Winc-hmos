@@ -63,10 +63,6 @@ export class EditorIme {
     this.action = action;
   }
 
-  isAttached(): boolean {
-    return this.attached;
-  }
-
   focus(): void {
     if (this.focused) {
       return;
@@ -82,7 +78,7 @@ export class EditorIme {
     }
     this.focused = false;
     this.session++;
-    // TextInput 会自行接管输入法。立即停用旧回调，只移除本次绑定的监听。
+    // 停用旧回调，只移除本次绑定的监听。
     for (const off of this.unsubscribe) {
       try {
         off();

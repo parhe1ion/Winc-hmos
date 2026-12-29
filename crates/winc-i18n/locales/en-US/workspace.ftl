@@ -1,6 +1,8 @@
 ## Common
 
 workspace-open-folder-first = Open a folder first
+workspace-file-authorization = Grant access again using the system file or folder picker
+workspace-delete-changed = The item changed. Refresh the file tree and confirm deletion again.
 workspace-no-open-file = No file is open
 workspace-file-outside-folders = The current file isn’t in the open folders
 workspace-list-separator = { ", " }
@@ -228,6 +230,8 @@ workspace-replace-all-confirm = Replace { $total ->
 workspace-replace-all-button = Replace
 workspace-replace-all-warning = Files that aren’t open will be modified directly. This can’t be undone.
 workspace-replace-all-changed = The search results have changed; run Replace All again
+workspace-replace-open-required = Open all affected files before replacing matches
+workspace-replace-open-save = You can undo the replacements. Files are updated when you save.
 workspace-replace-all-done = Replaced { $count ->
         [one] { $count } occurrence
        *[other] { $count } occurrences

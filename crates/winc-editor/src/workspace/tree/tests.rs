@@ -6,6 +6,175 @@ use std::fs;
 use super::*;
 
 #[test]
+fn authorized_tree_picker_and_search_share_local_rules() {
+    use crate::{Editor, FileIndex, ProjectSearch, Query};
+    let base = crate::test_util::scratch("authorized-project");
+    let root = base.join("project");
+    fs::create_dir_all(root.join(".winc")).unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(base.join(".ignore"), "src/\n").unwrap();
+    fs::write(
+        root.join(".winc/config.json"),
+        r#"{"files":{"exclude":["hidden.txt"]}}"#,
+    )
+    .unwrap();
+    fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+    for name in ["src/inside.txt", "hidden.txt", "ignored.txt"] {
+        fs::write(root.join(name), "needle").unwrap();
+    }
+    // 同一进程中的普通桌面窗口登记了不同的规则。
+    winc_search::set_exclude(&root, Some(&[String::from("src")]));
+    let mut editor = Editor::default();
+    editor.open_authorized_folder(&root, true).unwrap();
+    let ws = editor.workspace.as_mut().unwrap();
+    assert!(ws.rows().is_empty());
+    let scan = ws.take_missing().unwrap();
+    assert!(ws.apply_scan(scan.run()));
+    assert!(ws.rows().iter().any(|row| row.name == "ignored.txt"));
+    assert!(!ws.rows().iter().any(|row| row.name == "hidden.txt"));
+    assert!(!ws.can_add_folder(&base));
+    assert!(ws.add_folder(&base).is_err());
+    let fetch = ws.fetch_to_expand_all().unwrap();
+    let expansion = ws.adopt(fetch.run()).unwrap();
+    ws.expand_all(expansion.dirs);
+    assert!(ws.rows().iter().any(|row| row.name == "inside.txt"));
+    let rules = ws.project_rules().unwrap().clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut index = FileIndex::spawn_project(&root, rules.clone(), move || tx.send(()).unwrap());
+    rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    assert!(index.poll());
+    let hits = index.search_with_opened(".txt", [root.join("ignored.txt").as_path()].into_iter());
+    assert_eq!(hits.len(), 1);
+    assert_eq!(
+        index.absolute(hits[0]).unwrap(),
+        root.join("src/inside.txt")
+    );
+    let mut search = ProjectSearch::default();
+    let query = Query {
+        text: "needle".into(),
+        ..Query::default()
+    };
+    search.start_project(&root, rules, &query, Vec::new(), || {});
+    search.wait();
+    assert_eq!(search.total(), 1);
+    assert_eq!(search.results[0].relative, "src/inside.txt");
+    let earlier = ws.path_check();
+    let user = [String::from("src")];
+    assert!(ws.refresh_project_rules(Some(&user)));
+    assert!(!ws.refresh_project_rules(Some(&user)));
+    assert!(!earlier(&root));
+    assert!(!index.covers_project(&root, ws.project_rules().unwrap()));
+    let scan = ws.take_missing().unwrap();
+    ws.apply_scan(scan.run());
+    assert!(
+        !ws.rows()
+            .iter()
+            .any(|row| row.name == "src" || row.name == "hidden.txt")
+    );
+    assert!(winc_search::excluded(&root.join("src"), true));
+    winc_search::set_exclude(&root, None);
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn authorized_tree_rejects_writes_through_links_and_after_closing() {
+    use std::os::unix::fs::symlink;
+    let base = crate::test_util::scratch("authorized-write");
+    let (root, other) = (base.join("project"), base.join("other"));
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("secret"), "original").unwrap();
+    symlink(&other, root.join("link")).unwrap();
+    let mut editor = crate::Editor::default();
+    editor.open_authorized_folder(&root, false).unwrap();
+    let ws = editor.workspace.as_mut().unwrap();
+    let inside = ws.create_file(&root, "src/new.txt", b"hello").unwrap();
+    assert_eq!(fs::read_to_string(&inside).unwrap(), "hello");
+    let listed = crate::Prompt::project_paths(&root, 10, ws.project_rules().unwrap()).unwrap();
+    assert_eq!(listed, std::slice::from_ref(&inside));
+    let prompt = crate::Prompt::collect_checked(
+        vec![crate::PromptFile {
+            path: root.join("link/secret"),
+            name: "secret".into(),
+            unsaved: None,
+        }],
+        ws.path_check(),
+    );
+    assert_eq!(prompt.skipped, 1);
+    assert!(prompt.text.is_empty());
+    assert!(ws.create_file(&root, "link/leak", b"hidden").is_err());
+    assert!(ws.rename(&root.join("link/secret"), "moved").is_err());
+    assert!(ws.copy_into(&other.join("secret"), &root).is_err());
+    assert!(ws.move_into(&inside, &root.join("link")).is_err());
+    let create = ws.prepare_create(&root);
+    editor.workspace = None;
+    assert!(create("late", EntryKind::File, b"").is_err());
+    assert!(inside.is_file());
+    assert!(!root.join("late").exists());
+    assert!(!root.join("secret").exists());
+    assert!(!other.join("leak").exists());
+    assert_eq!(
+        fs::read_to_string(other.join("secret")).unwrap(),
+        "original"
+    );
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn authorized_tree_rechecks_queued_directories_and_rejects_previous_results() {
+    use std::os::unix::fs::symlink;
+    let base = crate::test_util::scratch("authorized-queue");
+    let (root, other) = (base.join("project"), base.join("outside"));
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("secret"), "outside").unwrap();
+    fs::write(
+        other.join("config.json"),
+        r#"{"files":{"exclude":["src"]}}"#,
+    )
+    .unwrap();
+    symlink(&other, root.join(".winc")).unwrap();
+    symlink(other.join("secret"), root.join("link")).unwrap();
+    let mut editor = crate::Editor::default();
+    editor.open_authorized_folder(&root, false).unwrap();
+    let ws = editor.workspace.as_mut().unwrap();
+    assert_eq!(ws.rows().len(), 1);
+    assert_eq!(ws.rows()[0].name, "src");
+    assert!(!ws.permits_path(&root.join("../outside/secret")));
+    assert!(!ws.permits_path(&root.join("link")));
+    let fetch = ws.fetch_to_expand(0, true).unwrap();
+    let reveal = ws.fetch_to_reveal(&root.join("src/secret")).unwrap();
+    let scan = ws.scan(None).run();
+    let check = ws.path_check();
+    assert!(check(&root));
+    fs::remove_dir(root.join("src")).unwrap();
+    symlink(&other, root.join("src")).unwrap();
+    let expansion = ws.adopt(fetch.run()).unwrap();
+    assert!(expansion.dirs.is_empty());
+    ws.adopt(reveal.run()).unwrap();
+    ws.expand_dirs(0, expansion.dirs);
+    assert!(!ws.rows().iter().any(|row| row.name == "secret"));
+    assert!(
+        editor
+            .open_authorized_folder(&root.join("src"), false)
+            .is_err()
+    );
+    editor.open_authorized_folder(&root, true).unwrap();
+    assert!(!check(&root));
+    let ws = editor.workspace.as_mut().unwrap();
+    let queued = ws.take_missing().unwrap();
+    assert!(!ws.apply_scan(scan));
+    fs::rename(&root, base.join("previous")).unwrap();
+    symlink(&other, &root).unwrap();
+    ws.apply_scan(queued.run());
+    assert!(ws.rows().is_empty());
+    assert!(ws.take_open_failure());
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
 fn rename_keeps_expansion_and_rejects_bad_names() {
     let root = crate::test_util::scratch("ws-rename");
     fs::create_dir_all(root.join("src/deep")).unwrap();

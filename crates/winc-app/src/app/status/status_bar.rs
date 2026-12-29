@@ -218,7 +218,7 @@ impl App {
             self.reopen_with_encoding(id, encoding);
             return;
         }
-        if self.window.handle.is_some() {
+        if self.has_ui() {
             let message = t!("workspace-reopen-confirm");
             let detail = t!("workspace-reopen-confirm-detail");
             let button = t!("workspace-reopen-discard");
@@ -227,7 +227,7 @@ impl App {
             });
             return;
         }
-        // 没有窗口（测试中）无法弹出确认框，改为在状态栏提示原因。
+        // 无界面测试无法弹出确认框，改为在状态栏提示原因。
         self.flash(t!("workspace-reopen-dirty"));
     }
 

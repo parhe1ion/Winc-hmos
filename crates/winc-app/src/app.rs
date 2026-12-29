@@ -9,6 +9,8 @@ pub(crate) mod bar_buttons;
 pub(crate) mod debug;
 pub(crate) mod diff;
 pub(crate) mod editor;
+#[cfg(feature = "embedded")]
+pub(crate) mod embedded;
 mod fields;
 mod focus;
 pub(crate) mod git;
@@ -344,6 +346,9 @@ pub enum UserEvent {
     CommandMenu(isize),
     /// 删除确认框中确认了删除，参数是要删除的各个路径，以及是否不经废纸篓直接删除。
     Delete(Vec<PathBuf>, bool),
+    /// 嵌入端永久删除前记录的路径、文件类型和版本。
+    #[cfg(feature = "embedded")]
+    DeleteAuthorized(Vec<(PathBuf, winc_backend::fs::Metadata)>),
     /// 已确认移到回收站的用户主题文件。等待确认时主题列表可能已经重新排序。
     DeleteTheme(PathBuf),
     /// 「要保存修改吗」提示框中的一个按钮被点击。
@@ -965,6 +970,8 @@ pub(crate) struct WordHighlight {
 ///
 /// 各功能的事件处理方法分布在 `app/` 的子模块中，均只读写本结构的字段。
 pub struct App {
+    #[cfg(feature = "embedded")]
+    pub(crate) host: Option<embedded::Host>,
     /// 本帧绘制时记录的可点击范围与位置。
     pub hits: hits::Hits,
     // 编辑器、配置和历史
@@ -1128,6 +1135,19 @@ pub struct App {
 }
 
 impl App {
+    /// 系统窗口、文件授权和剪贴板由外层宿主管理。
+    pub(crate) fn is_embedded(&self) -> bool {
+        #[cfg(feature = "embedded")]
+        return self.host.is_some();
+        #[cfg(not(feature = "embedded"))]
+        false
+    }
+
+    /// 独立窗口和嵌入窗口都可以显示交互界面。无窗口的单元测试由调用方直接应答。
+    pub(crate) fn has_ui(&self) -> bool {
+        self.window.handle.is_some() || self.is_embedded()
+    }
+
     /// 请求在下一帧重绘本窗口。
     ///
     /// 文件树的可见行变化后都会请求重绘：其中尚未读取的目录在此交给后台（[`App::fetch_tree`]）。

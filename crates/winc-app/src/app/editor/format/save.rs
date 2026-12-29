@@ -54,6 +54,9 @@ impl FormatState {
 impl App {
     /// 是否需要在保存（`⌘S`）前先修复、执行 `codeActionsOnSave` 或格式化文档 `id`。
     pub(in crate::app) fn prepares_on_save(&mut self, id: DocumentId) -> bool {
+        if self.is_embedded() {
+            return false;
+        }
         if self.format.save_pending(id) {
             return true;
         }

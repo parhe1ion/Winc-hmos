@@ -9,10 +9,10 @@ use winc_core::text::shaping::needs_shaping;
 /// 一次整形的字符数上限（字符）：更长的一段分几次整形，每次接在上一次最后一个完整的字形簇之后。
 ///
 /// 64 大于常见字形簇的长度（字母与其符号、印度文字的连写辅音），也是按字素移动光标时的查找上限。
-pub const SHAPED_RUN: usize = 64;
+pub(in crate::view) const SHAPED_RUN: usize = 64;
 
 /// 是否与前面的字一起整形：需要整形的字符，以及印度文字和阿拉伯文中控制连写的零宽（不）连接符。
-pub fn joins(c: char) -> bool {
+pub(in crate::view) fn joins(c: char) -> bool {
     needs_shaping(c) || matches!(c, '\u{200c}' | '\u{200d}')
 }
 
@@ -22,7 +22,7 @@ pub fn joins(c: char) -> bool {
 /// 缩小字号。`whole` 为假时只画第一个簇；`more` 为真表示同一段文字在 `run` 之后还有，最后一个簇
 /// 可能不完整，留到下一次。
 #[allow(clippy::too_many_arguments)]
-pub fn draw_shaped_run(
+pub(in crate::view) fn draw_shaped_run(
     frame: &mut Frame<'_>,
     (font, cell): (Font, f32),
     (x, baseline): (f32, f32),

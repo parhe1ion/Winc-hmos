@@ -46,10 +46,19 @@ pub fn walker_with_rules(
     project: Option<&Rules>,
     ignored: bool,
 ) -> Option<WalkBuilder> {
+    project_walker(dir, project, ignored, false)
+}
+
+fn project_walker(
+    dir: &Path,
+    project: Option<&Rules>,
+    ignored: bool,
+    hide_hidden: bool,
+) -> Option<WalkBuilder> {
     if project.is_some() && !can_scan_project_dir(dir) {
         return None;
     }
-    let mut builder = build_walker(dir, false, project);
+    let mut builder = build_walker(dir, hide_hidden, project);
     if ignored {
         return Some(ignore_nothing(builder));
     }
@@ -507,9 +516,32 @@ pub fn descend_folders<'a>(
     dirs: usize,
     entries: usize,
 ) -> (Vec<PathBuf>, bool) {
+    descend_with(folders, hide_hidden, dirs, entries, None)
+}
+
+/// 在系统授权的本机目录内递归展开，不读取上层目录的忽略规则。
+pub fn descend_project(
+    folder: &Path,
+    rules: &Rules,
+    hide_hidden: bool,
+    dirs: usize,
+    entries: usize,
+) -> (Vec<PathBuf>, bool) {
+    descend_with([folder], hide_hidden, dirs, entries, Some(rules))
+}
+
+fn descend_with<'a>(
+    folders: impl IntoIterator<Item = &'a Path>,
+    hide_hidden: bool,
+    dirs: usize,
+    entries: usize,
+    project: Option<&Rules>,
+) -> (Vec<PathBuf>, bool) {
     let (mut found, mut seen) = (Vec::new(), 0);
     for folder in folders {
-        let mut walk = build_walker(folder, hide_hidden, None);
+        let Some(mut walk) = project_walker(folder, project, false, hide_hidden) else {
+            continue;
+        };
         walk.follow_links(false);
         walk.sort_by_file_name(|a, b| a.cmp(b));
         for item in walk.build().filter_map(Result::ok) {

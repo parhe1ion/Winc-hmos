@@ -10,6 +10,7 @@ mod preview;
 mod side;
 mod workspace;
 
+use crate::app::input::keyboard::{KeyEvent, us_shifted};
 use crate::app::scroll::set_scroll_line;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -23,9 +24,7 @@ pub(crate) use command::VimList;
 pub(in crate::app) use command::{VimFind, named_action};
 use host::{Clip, Deferred, DocHost, View, visible_lines};
 use preview::{PreviewView, preview_row};
-use winit::event::KeyEvent;
 use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
-use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use crate::app::{App, Focus, PromptKind};
 use cpui_render::Rect;
@@ -148,16 +147,6 @@ pub(crate) fn claims(key: winc_vim::Key, mac: bool, overrides: &[(String, bool)]
 /// 按键 `key` 是否为「复制选区到系统剪贴板」：macOS 之外的系统上，可视模式下的 `Ctrl+C`。
 pub(crate) fn copies(key: winc_vim::Key, mode: Mode, mac: bool) -> bool {
     !mac && mode == Mode::Visual && key == winc_vim::Key::ctrl('c')
-}
-
-/// 返回美式布局上按住 `Shift` 时字符 `c` 所在的键产生的字符。
-fn us_shifted(c: char) -> char {
-    const PLAIN: &str = "`1234567890-=[]\\;',./";
-    const SHIFTED: &str = "~!@#$%^&*()_+{}|:\"<>?";
-    match PLAIN.find(c) {
-        Some(index) => SHIFTED[index..].chars().next().unwrap_or(c),
-        None => c.to_ascii_uppercase(),
-    }
 }
 
 /// 把窗口的按键转换成 Vim 层的按键；不属于 Vim 层处理的范围（单独的修饰键、功能键 `F1` 等）
@@ -837,7 +826,7 @@ impl App {
         let literal = (self.vim.as_ref()).is_some_and(|state| state.vim.awaits_text());
         let key = convert(
             &event.logical_key,
-            &event.key_without_modifiers(),
+            &event.plain,
             event.physical_key,
             self.pointer.modifiers,
             mode != Mode::Insert && !literal,
@@ -882,7 +871,7 @@ impl App {
             && self.vim_helix_commands()
             && convert(
                 &event.logical_key,
-                &event.key_without_modifiers(),
+                &event.plain,
                 event.physical_key,
                 self.pointer.modifiers,
                 true,
@@ -1071,7 +1060,7 @@ impl App {
     fn vim_places_caret(&self, event: &KeyEvent) -> bool {
         let key = convert(
             &event.logical_key,
-            &event.key_without_modifiers(),
+            &event.plain,
             event.physical_key,
             self.pointer.modifiers,
             true,

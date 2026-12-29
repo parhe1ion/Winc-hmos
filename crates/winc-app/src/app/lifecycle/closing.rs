@@ -845,7 +845,7 @@ impl App {
         };
 
         // 没有窗口（测试中）时不弹出，由测试直接回答（`answer_save_prompt`）。
-        if self.window.handle.is_none() {
+        if !self.has_ui() {
             return;
         }
         let mut buttons = vec![

@@ -3,10 +3,10 @@
 //!
 //! 过滤框中的文字为空时，焦点一离开就关掉；有文字时一直按它过滤，`Esc` 先清空、再关掉。
 
-use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use super::*;
+use crate::app::input::keyboard::KeyEvent;
 use winc_i18n::t;
 use winc_layout::PANEL_FIELD;
 

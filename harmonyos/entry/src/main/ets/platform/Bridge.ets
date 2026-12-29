@@ -2,100 +2,62 @@ import nativeEditor from 'libentry.so';
 import { FileGrant } from './Files';
 import { ImeEvent } from './Ime';
 
-export interface DocumentTab {
-  id: number;
-  title: string;
-  path: string;
-  dirty: boolean;
-  readonly: boolean;
-  pending: boolean;
-}
-
-export interface Location {
-  line: number;
-  column: number;
-  end: number;
-}
-
-export interface EntryRow extends Location {
-  path: string;
+export interface FilePanel {
+  kind: string;
   name: string;
-  dir: boolean;
-  depth: number;
-  expanded: boolean;
-  preview: string;
 }
 
-export class ProjectPage {
-  mode: string = 'tree';
-  total: number = 0;
-  busy: boolean = false;
-  truncated: boolean = false;
-  error: string = '';
-  rows: EntryRow[] = [];
+export interface ClipboardRequest {
+  id: number;
+  text: string | null;
 }
 
-interface Caret {
+export interface ImeContext {
+  allowed: boolean;
+  text: string;
+  start: number;
+  end: number;
   x: number;
   y: number;
   height: number;
 }
 
-interface SelectionContext {
-  text: string;
-  start: number;
-  end: number;
-}
-
 export interface EditorState {
-  tabs: DocumentTab[];
-  active: number;
-  root: string;
-  page: ProjectPage | null;
-  busy: boolean;
-  progress: number | null;
-  elapsed: number;
-  saved: number | null;
+  loaded_ms: number | null;
+  ime: ImeContext | null;
+  panel: FilePanel | null;
+  clipboard: ClipboardRequest | null;
   restore: boolean;
   uris: string[];
-  grants: number;
-  line: number;
-  column: number;
-  count: number;
-  language: string;
-  encoding: string;
-  ending: string;
-  caret: Caret;
-  ime: SelectionContext;
-  composing: boolean;
-  guard: string;
-  dark: boolean;
-  font: number;
-  clipboard: string;
+  revoke: string[];
+  delay: number;
   error: string;
+  quit: boolean;
+  changed: boolean;
 }
 
 export interface EditorEvent extends ImeEvent {
   id?: number;
-  discard?: boolean;
-  guard?: string;
+  success?: boolean;
+  active?: boolean;
   kind?: string;
+  button?: string;
   x?: number;
   y?: number;
-  lines?: number;
-  cells?: number;
+  dx?: number;
+  dy?: number;
+  first?: boolean;
   dark?: boolean;
-  font?: number;
   folder?: string;
+  language?: string;
   grants?: FileGrant[];
+  uris?: string[];
   grant?: FileGrant;
-  destination?: FileGrant;
-  path?: string;
-  location?: Location;
-  mode?: string;
-  offset?: number;
   wait?: boolean;
-  backwards?: boolean;
+  ctrl?: boolean;
+  shift?: boolean;
+  alt?: boolean;
+  pressed?: boolean;
 }
 
 export function dispatch(event: EditorEvent): EditorState {

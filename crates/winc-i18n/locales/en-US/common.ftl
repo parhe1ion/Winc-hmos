@@ -19,6 +19,33 @@ common-key-enter = { $platform ->
 }
 common-close = Close
 common-close-dialog-first = Close the open dialog first
+common-action-unavailable = “{ $action }” is unavailable on this platform
+
+## HarmonyOS document saving and recovery
+
+ohos-recovered-edited = Recovered edits · { $name }
+ohos-recovered-original = Recovered original · { $name }
+ohos-recovered-notice = Copies from the previous save were restored as drafts. Check them before using Save As.
+ohos-recovery-incomplete = Some copies could not be verified and were kept in the app’s private folder.
+ohos-no-private-dir = Cannot access the private Winc folder.
+ohos-draft-lock = Another window is using the drafts folder.
+ohos-draft-interrupted = Saving drafts was interrupted.
+ohos-folder-expired = Folder access has expired. Select the folder again.
+ohos-some-expired = Access to some files or folders has expired. Select them again.
+ohos-draft-unreadable = A draft could not be read. The original backup was kept.
+ohos-draft-changed = The original file has changed. Use Save As to keep this draft.
+ohos-draft-blocked = Cannot save drafts safely. Check the available storage.
+ohos-workspace-write = Could not save the workspace. { $error }
+ohos-preedit-outside = The input method selected text outside the composition.
+ohos-choose-local = Select a local document or folder.
+ohos-choose-picker = Use the system file picker to grant access to a local file.
+ohos-invalid-path = Invalid file path.
+ohos-choose-no-links = Select a folder whose path does not contain symbolic links.
+ohos-file-access = Cannot access the selected file. { $error }
+ohos-choose-regular = Select an authorized regular file or folder.
+ohos-picker-closed = The file picker request has ended.
+ohos-save-first = Save or close modified files and wait for file operations to finish.
+ohos-bad-event = Unrecognized window event.
 
 ## Move to Trash
 

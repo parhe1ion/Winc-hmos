@@ -1,5 +1,19 @@
 {
   "string": [
-    { "name": "module_desc", "value": "Winc 鸿蒙 PC 代码编辑器" }
+    { "name": "module_desc", "value": "Winc 鸿蒙 PC 代码编辑器" },
+    { "name": "paste_reason", "value": "在你执行粘贴时读取剪贴板中的文本" },
+    { "name": "forget_title", "value": "撤销文件与目录授权" },
+    { "name": "forget_message", "value": "关闭已保存的文件，清除自动恢复记录并撤销系统授权。未命名草稿会保留。" },
+    { "name": "cancel", "value": "取消" },
+    { "name": "revoke", "value": "撤销授权" },
+    { "name": "retry", "value": "重试" },
+    { "name": "temporary_grant", "value": "本次授权仅在当前会话中有效" },
+    { "name": "stage_error", "value": "无法监听窗口状态，关闭前请保存文件" },
+    { "name": "clipboard_denied", "value": "请在系统隐私设置中允许 Winc 读取剪贴板" },
+    { "name": "local_files", "value": "请选择本机的文件或目录" },
+    { "name": "initial_error", "value": "工作区恢复失败，%s" },
+    { "name": "picker_error", "value": "文件选择失败，%s" },
+    { "name": "clipboard_error", "value": "系统剪贴板不可用，%s" },
+    { "name": "revoke_error", "value": "系统撤销授权失败，下次启动时重试。错误码 %s" }
   ]
 }

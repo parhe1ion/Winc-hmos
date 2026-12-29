@@ -103,6 +103,14 @@ impl App {
         let Some(doc) = self.editor.active() else {
             return;
         };
+        if self.is_embedded()
+            && doc.highlighter.language().id == "json"
+            && (ranges.is_empty() && doc.selection.is_empty()
+                || ranges.as_slice() == [doc.selection.range()])
+        {
+            self.reformat_json(winc_core::transform::JsonLayout::Pretty);
+            return;
+        }
         let id = doc.id;
         let sections = ranges.len().checked_sub(1).map(|index| {
             Box::new(Sections {

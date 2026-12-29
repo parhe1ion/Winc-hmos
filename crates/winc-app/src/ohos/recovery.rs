@@ -1,5 +1,12 @@
 //! 应用私有目录只保存会话和 Winc 草稿。系统选择器重新激活的 URI 决定能否重新打开原文件。
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "会话文件和草稿备份仅位于宿主提供的本机私有目录"
+)]
+
+mod copies;
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,7 +15,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use serde::{Deserialize, Serialize};
 use winc_core::{Lines, Selection};
 use winc_editor::{
-    DocumentId, Editor, background,
+    DocumentId, background,
     backup::{self, Backups, Snapshot},
 };
 
@@ -38,10 +45,10 @@ struct Record {
     active: usize,
     tabs: Vec<Position>,
     grants: Vec<Grant>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_revoke: Vec<String>,
     directories: Vec<PathBuf>,
     root: Option<PathBuf>,
-    dark: bool,
-    font: f32,
 }
 
 pub(super) struct Recovery {
@@ -50,6 +57,8 @@ pub(super) struct Recovery {
     _lock: backup::Lock,
     start: Option<Record>,
     positions: HashMap<DocumentId, Position>,
+    // 保留副本自己的唯一文件名，避免在应用中断后重复导入同一份内容。
+    recovered: HashMap<DocumentId, String>,
     writer: Option<Receiver<Result<(), String>>>,
     blocked: bool,
 }
@@ -57,11 +66,13 @@ pub(super) struct Recovery {
 impl Recovery {
     pub(super) fn open(folder: &Path) -> Result<Self, String> {
         if !folder.is_absolute() || !folder.is_dir() || winc_backend::is_remote(folder) {
-            return Err("无法访问 Winc 私有目录".into());
+            return Err(winc_i18n::t!("ohos-no-private-dir").into());
         }
         let file = folder.join("session.json");
         let drafts = Backups::new(&folder.join("drafts"), None);
-        let lock = drafts.lock().ok_or("其他窗口正在使用草稿目录")?;
+        let lock = drafts
+            .lock_within(std::time::Duration::from_secs(5))
+            .ok_or(winc_i18n::t!("ohos-draft-lock"))?;
         let record = fs::read(&file)
             .ok()
             .and_then(|data| serde_json::from_slice(&data).ok())
@@ -72,6 +83,7 @@ impl Recovery {
             _lock: lock,
             start: Some(record),
             positions: HashMap::new(),
+            recovered: HashMap::new(),
             writer: None,
             blocked: false,
         })
@@ -82,6 +94,12 @@ impl Recovery {
             .iter()
             .flat_map(|s| s.grants.iter().map(|g| g.uri.clone()))
             .collect()
+    }
+
+    pub(super) fn take_pending_revoke(&mut self) -> Vec<String> {
+        self.start
+            .as_mut()
+            .map_or_else(Vec::new, |r| std::mem::take(&mut r.pending_revoke))
     }
 
     pub(super) fn restoring(&self) -> bool {
@@ -101,7 +119,9 @@ impl Recovery {
                     self.writer = Some(rx);
                     return Ok(false);
                 }
-                Err(TryRecvError::Disconnected) => return Err("草稿任务中断".into()),
+                Err(TryRecvError::Disconnected) => {
+                    return Err(winc_i18n::t!("ohos-draft-interrupted").into());
+                }
             }
         }
         Ok(true)
@@ -117,6 +137,7 @@ impl Session {
             return Ok(());
         };
         let mut drafts = r.drafts.read_all();
+        let copies = copies::import(r, &mut drafts);
         let mut missed = 0usize;
         for old in start.grants {
             let dir = start.directories.contains(&old.path);
@@ -125,6 +146,7 @@ impl Session {
                 .find(|g| g.uri == old.uri && g.path == old.path && g.persistent)
                 && grant.checked(dir, false).is_ok()
             {
+                self.desktop.authorize(&grant.path, dir);
                 self.disk.register(grant.clone(), dir);
             } else {
                 missed += 1;
@@ -132,20 +154,17 @@ impl Session {
         }
         if let Some(root) = start.root
             && self.disk.directories.contains(&root)
+            && self.desktop.folder(&root).is_err()
         {
-            self.project.set_root(&root)?;
-            self.page = Some(self.project.page(0));
+            missed += 1;
         }
-        if start.font > 0.0 {
-            self.font = start.font.clamp(10.0, 30.0);
-        }
-        self.view.dark = start.dark;
         if start.tabs.is_empty() && drafts.is_empty() {
+            if missed > 0 {
+                self.error = winc_i18n::t!("ohos-folder-expired").into();
+            }
+            copies.inform(&mut self.error);
             return Ok(());
         }
-        self.editor = Editor::default();
-        self.editor.set_align_columns(false);
-        self.editor.set_render_controls(false);
         let mut active = None;
         for (order, position) in start.tabs.into_iter().enumerate() {
             let draft = drafts
@@ -158,25 +177,27 @@ impl Session {
                 };
                 index
             } else if let Some(path) = &position.path {
-                let Ok(i) = self
-                    .disk
-                    .open(&mut self.editor, path, None, self.view.layout)
-                else {
+                if !self.disk.permits(path)
+                    || !path.is_file()
+                    || winc_config::files::canonicalize(path).as_deref().ok() != Some(path)
+                {
                     missed += 1;
                     continue;
-                };
-                i
+                }
+                self.desktop.editor_mut().open_resolved(path)
             } else if position.example {
                 let i = self
-                    .editor
+                    .desktop
+                    .editor_mut()
                     .open_untitled_with("selection.rs", super::SOURCE);
-                self.editor
+                self.desktop
+                    .editor_mut()
                     .choose_active_language(winc_syntax::detect("selection.rs"));
                 i
             } else {
-                self.editor.new_untitled()
+                self.desktop.editor_mut().new_untitled()
             };
-            let id = self.editor.documents[index].id;
+            let id = self.desktop.editor().documents[index].id;
             if order == start.active {
                 active = Some(id);
             }
@@ -188,14 +209,16 @@ impl Session {
             self.restore_draft(draft, None);
         }
         if let Some(id) = active {
-            self.editor.active = self.editor.index_of(id);
+            self.desktop.editor_mut().active = self.desktop.editor().index_of(id);
         }
-        if self.editor.active().is_none() {
-            self.editor.new_untitled();
+        if self.desktop.editor().active().is_none() {
+            self.desktop.editor_mut().new_untitled();
         }
         if missed > 0 {
-            self.error = "部分文件或目录授权已失效，请重新选择".into();
+            self.error = winc_i18n::t!("ohos-some-expired").into();
         }
+        copies.inform(&mut self.error);
+        self.desktop.resume_tabs();
         self.restore_positions();
         Ok(())
     }
@@ -211,7 +234,7 @@ impl Session {
         {
             draft.path = None;
         }
-        let Ok(read) = draft.read() else {
+        let Ok(read) = self.desktop.editor().read_backup(&draft) else {
             // 逐份恢复。把读不出的备份单独保存，避免后续清理或同名草稿写入损坏原件。
             if let Some(recovery) = &mut self.recovery {
                 let path = recovery.file.with_file_name("unreadable");
@@ -222,7 +245,7 @@ impl Session {
                     recovery.blocked = true;
                 }
             }
-            self.error = "有一份草稿无法读取，已保留原始备份".into();
+            self.error = winc_i18n::t!("ohos-draft-unreadable").into();
             return None;
         };
         if let (Some(path), Some(source)) = (&draft.path, source) {
@@ -230,21 +253,31 @@ impl Session {
                 m.is_file() && m.len == source.len && m.unix.map(|u| (u.dev, u.ino)) == source.inode
             });
         }
-        let (index, conflict) = self.editor.restore_backup_with(&draft, read);
-        if conflict {
-            self.error = "草稿对应的文件已在外部修改，请另存为".into();
+        let (index, conflict) = self.desktop.editor_mut().restore_backup_with(&draft, read);
+        if draft.path.is_none()
+            && let Some(stem) = draft.file.file_name().and_then(|name| name.to_str())
+            && let Some(title) = copies::title(stem)
+            && let Some(recovery) = &mut self.recovery
+        {
+            let doc = &mut self.desktop.editor_mut().documents[index];
+            doc.untitled_name = Some(title);
+            doc.history.mark_unsaved();
+            recovery.recovered.insert(doc.id, stem.to_owned());
         }
-        self.editor.active = Some(index);
+        if conflict {
+            self.error = winc_i18n::t!("ohos-draft-changed").into();
+        }
+        self.desktop.editor_mut().active = Some(index);
         Some(index)
     }
 
     pub(super) fn restore_positions(&mut self) {
         if let Some(r) = &mut self.recovery {
             r.positions.retain(|id, pos| {
-                let Some(i) = self.editor.index_of(*id) else {
+                let Some(i) = self.desktop.editor().index_of(*id) else {
                     return false;
                 };
-                let doc = &mut self.editor.documents[i];
+                let doc = &mut self.desktop.editor_mut().documents[i];
                 if doc.is_pending() {
                     return true;
                 }
@@ -262,14 +295,20 @@ impl Session {
             return Ok(());
         };
         if r.blocked {
-            return Err("无法安全写入草稿，请检查应用存储空间".into());
+            return Err(winc_i18n::t!("ohos-draft-blocked").into());
         }
-        if r.restoring() || !r.flush(wait)? {
+        if r.restoring() {
             return Ok(());
         }
+        if !r.flush(wait)? {
+            // 上次写入尚未完成。通知宿主稍后重新保存最新状态。
+            self.changed = true;
+            return Ok(());
+        }
+        let editor = self.desktop.editor();
         let mut drafts = Vec::new();
         let mut record = Record {
-            active: self.editor.active.unwrap_or_default(),
+            active: editor.active.unwrap_or_default(),
             tabs: Vec::new(),
             grants: self
                 .disk
@@ -279,11 +318,15 @@ impl Session {
                 .cloned()
                 .collect(),
             directories: self.disk.directories.clone(),
-            root: self.project.root().map(Path::to_path_buf),
-            dark: self.view.dark,
-            font: self.font,
+            pending_revoke: self.disk.pending_revoke.clone(),
+            root: editor.root().map(Path::to_path_buf),
         };
-        for (index, doc) in self.editor.tabs().iter().enumerate() {
+        // 前台标签排在 documents 的开头，平铺恢复时保留活动下标。其他窗格共用的文档只存一次。
+        for (at, doc) in editor.documents.iter().enumerate() {
+            if at >= editor.tab_count() && !editor.has_tab(doc.id) && !Backups::wanted(doc) {
+                continue;
+            }
+            let index = record.tabs.len();
             let selection = doc.selection_before_provisional();
             let old = r.positions.get(&doc.id);
             record.tabs.push(Position {
@@ -300,8 +343,14 @@ impl Session {
                 x: old.map_or(doc.scroll_x, |p| p.x),
                 example: doc.untitled_name.as_deref() == Some("selection.rs"),
             });
-            let name = format!("untitled-{}", doc.id.0);
-            if let Some(snapshot) = r.drafts.snapshot(doc, &name, index) {
+            let name = r
+                .recovered
+                .get(&doc.id)
+                .cloned()
+                .unwrap_or_else(|| format!("untitled-{}", doc.id.0));
+            if !self.desktop.discarded(doc.id)
+                && let Some(snapshot) = r.drafts.snapshot(doc, &name, index)
+            {
                 drafts.push(snapshot);
             }
         }
@@ -315,8 +364,8 @@ impl Session {
         let file = r.file.clone();
         let (send, rx) = mpsc::channel();
         background::spawn(move || {
-            let result =
-                persist(&file, &record, drafts, remove).map_err(|e| format!("保存工作区失败，{e}"));
+            let result = persist(&file, &record, drafts, remove)
+                .map_err(|e| winc_i18n::t!("ohos-workspace-write", error = e.to_string()));
             let _ = send.send(result);
         });
         r.writer = Some(rx);

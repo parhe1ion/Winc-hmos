@@ -538,6 +538,11 @@ impl App {
         save: bool,
         mut range: Option<Box<Sections>>,
     ) -> Result<(), FormatError> {
+        if self.is_embedded() {
+            return Err(FormatError::Unavailable(
+                t!("format-external-unavailable").to_owned(),
+            ));
+        }
         if self.join_task(id, save) {
             return Ok(());
         }

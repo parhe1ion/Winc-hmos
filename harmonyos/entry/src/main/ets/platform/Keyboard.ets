@@ -1,5 +1,5 @@
 import { KeyCode as Key } from '@kit.InputKit';
-import { ImeEvent } from './Ime';
+import { EditorEvent } from './Bridge';
 
 interface Modifiers {
   command: boolean;
@@ -8,7 +8,7 @@ interface Modifiers {
 }
 
 function modifiers(event: KeyEvent): Modifiers | undefined {
-  if (event.type !== KeyType.Down) {
+  if (event.type !== KeyType.Down && event.type !== KeyType.Up) {
     return undefined;
   }
   try {
@@ -19,52 +19,6 @@ function modifiers(event: KeyEvent): Modifiers | undefined {
     };
   } catch {
     return undefined;
-  }
-}
-
-// 在 onKeyPreIme 中只拦截编辑器快捷键，其他按键交给输入法。
-export function shortcut(event: KeyEvent): string {
-  const mod = modifiers(event);
-  if (!mod) {
-    return '';
-  }
-  const code = event.keyCode;
-  if (mod.alt) {
-    return !mod.command && mod.shift && code === Key.KEYCODE_F ? 'format' : '';
-  }
-  if (!mod.command) {
-    return '';
-  }
-  switch (code) {
-    case Key.KEYCODE_O: return mod.shift ? 'folder' : 'open';
-    case Key.KEYCODE_S: return mod.shift ? 'saveAs' : 'save';
-    case Key.KEYCODE_Z: return mod.shift ? 'redo' : 'undo';
-    case Key.KEYCODE_F: return mod.shift ? 'search' : 'find';
-    case Key.KEYCODE_TAB: return mod.shift ? 'previous' : 'next';
-    case Key.KEYCODE_EQUALS:
-    case Key.KEYCODE_PLUS:
-    case Key.KEYCODE_NUMPAD_ADD: return 'zoomIn';
-  }
-  if (mod.shift) {
-    return '';
-  }
-  switch (code) {
-    case Key.KEYCODE_N: return 'new';
-    case Key.KEYCODE_Y: return 'redo';
-    case Key.KEYCODE_A: return 'all';
-    case Key.KEYCODE_X: return 'cut';
-    case Key.KEYCODE_C: return 'copy';
-    case Key.KEYCODE_V: return 'paste';
-    case Key.KEYCODE_W: return 'close';
-    case Key.KEYCODE_P: return 'quick';
-    case Key.KEYCODE_B: return 'sidebar';
-    case Key.KEYCODE_SLASH: return 'comment';
-    case Key.KEYCODE_D: return 'duplicate';
-    case Key.KEYCODE_MINUS:
-    case Key.KEYCODE_NUMPAD_SUBTRACT: return 'zoomOut';
-    case Key.KEYCODE_0:
-    case Key.KEYCODE_NUMPAD_0: return 'zoomReset';
-    default: return '';
   }
 }
 
@@ -152,30 +106,81 @@ function printable(event: KeyEvent, shift: boolean): string {
   }
 }
 
-// 仅从编辑区的 onKeyEvent 调用，此时输入法已放行该按键。
-export function fallbackKey(event: KeyEvent): ImeEvent | undefined {
-  const mod = modifiers(event);
-  if (!mod || mod.alt) {
-    return undefined;
+function keyName(event: KeyEvent): string {
+  const key = event.keyCode;
+  const moving = movement(key, event.isNumLockOn);
+  if (moving) {
+    return moving;
   }
-  const code = event.keyCode;
-  const name = movement(code, event.isNumLockOn);
-  if (name) {
-    return { op: 'edit', name, word: mod.command, extend: mod.shift };
+  if (key >= Key.KEYCODE_A && key <= Key.KEYCODE_Z) {
+    return String.fromCharCode(97 + key - Key.KEYCODE_A);
   }
-  if (mod.command) {
-    return undefined;
+  if (key >= Key.KEYCODE_0 && key <= Key.KEYCODE_9) {
+    return String(key - Key.KEYCODE_0);
   }
-  switch (code) {
-    case Key.KEYCODE_ESCAPE: return { op: 'cancel' };
-    case Key.KEYCODE_TAB: return { op: 'edit', name: 'tab', extend: mod.shift };
+  if (key >= Key.KEYCODE_F1 && key <= Key.KEYCODE_F12) {
+    return 'f' + (key - Key.KEYCODE_F1 + 1);
+  }
+  switch (key) {
+    case Key.KEYCODE_CTRL_LEFT:
+    case Key.KEYCODE_CTRL_RIGHT: return 'ctrl';
+    case Key.KEYCODE_ALT_LEFT:
+    case Key.KEYCODE_ALT_RIGHT: return 'alt';
+    case Key.KEYCODE_SHIFT_LEFT:
+    case Key.KEYCODE_SHIFT_RIGHT: return 'shift';
+    case Key.KEYCODE_ESCAPE: return 'escape';
+    case Key.KEYCODE_TAB: return 'tab';
+    case Key.KEYCODE_INSERT: return 'insert';
     case Key.KEYCODE_ENTER:
     case Key.KEYCODE_NUMPAD_ENTER:
-    case Key.KEYCODE_LINEFEED: return { op: 'edit', name: 'newline' };
+    case Key.KEYCODE_LINEFEED: return 'enter';
+    case Key.KEYCODE_PLUS:
+    case Key.KEYCODE_NUMPAD_ADD:
+    case Key.KEYCODE_EQUALS: return '=';
+    case Key.KEYCODE_NUMPAD_SUBTRACT:
+    case Key.KEYCODE_MINUS: return '-';
+    case Key.KEYCODE_SLASH: return '/';
+    case Key.KEYCODE_COMMA: return ',';
+    case Key.KEYCODE_PERIOD: return '.';
+    case Key.KEYCODE_SPACE: return 'space';
+    case Key.KEYCODE_GRAVE: return '`';
+    case Key.KEYCODE_LEFT_BRACKET: return '[';
+    case Key.KEYCODE_RIGHT_BRACKET: return ']';
+    case Key.KEYCODE_BACKSLASH: return '\\';
+    case Key.KEYCODE_APOSTROPHE: return '\'';
+    case Key.KEYCODE_SEMICOLON: return ';';
+    default: return '';
   }
-  const text = printable(event, mod.shift);
-  if (text) {
-    return { op: 'input', text };
+}
+
+// 系统可以只显示候选窗而不发送预编辑回调。先让输入法处理组词时的退格、回车和取消。
+export function translateKey(event: KeyEvent, beforeIme: boolean, allowed: boolean): EditorEvent | undefined {
+  const mod = modifiers(event);
+  if (!mod) {
+    return undefined;
   }
-  return undefined;
+  const name = keyName(event);
+  const pressed = event.type === KeyType.Down;
+  const modifier = name === 'ctrl' || name === 'shift' || name === 'alt';
+  const command = mod.command || mod.alt;
+  if (modifier) {
+    if (name !== 'ctrl' && beforeIme) {
+      return undefined;
+    }
+  } else if (allowed && !command) {
+    if (beforeIme) {
+      return undefined;
+    }
+    if (name.length <= 1 || name === 'space') {
+      const text = pressed ? printable(event, mod.shift) : '';
+      if (text) {
+        return { op: 'input', text };
+      }
+    }
+  }
+  if (!name) {
+    return undefined;
+  }
+  return { op: 'key', name, pressed, ctrl: name === 'ctrl' ? pressed : mod.command,
+    shift: name === 'shift' ? pressed : mod.shift, alt: name === 'alt' ? pressed : mod.alt };
 }

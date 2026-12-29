@@ -3,6 +3,7 @@
 format-task-format = 格式化
 format-task-fix = 修复
 format-cancelled = 已取消
+format-external-unavailable = 此窗口无法运行外部格式化工具，可使用内置的 JSON 美化和压缩命令
 
 ## 设置中的格式化工具行。
 

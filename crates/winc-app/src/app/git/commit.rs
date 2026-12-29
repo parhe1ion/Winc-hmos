@@ -68,12 +68,12 @@ use cpui_render::Rect;
 use winc_editor::DocumentId;
 use winc_editor::git::{Entry, Git, Head, LastCommit, Operation, Status};
 use winc_i18n::t;
-use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use super::branch::branch_menu;
 use super::unusable;
 use crate::app::input::context_menu::{MenuButton, MenuCommand, MenuTarget, menu_below};
+use crate::app::input::keyboard::KeyEvent;
 use crate::app::{AlertButton, App, Focus, GitAnchor, UserEvent};
 use crate::field::TextField;
 use winc_theme::{BUTTON_GAP, SIDEBAR_GAP, SIDEBAR_HEADER, SIDEBAR_LIST_GAP, TOP_BAR_END};

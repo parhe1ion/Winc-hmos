@@ -42,7 +42,10 @@ impl App {
             .iter()
             .any(|(path, _)| winc_backend::is_remote(path));
         let unsaved = self.dirty_ropes().into_iter().collect();
-        let read = move || collect_prompt(targets, unsaved);
+        let rules = self.authorized_rules().cloned();
+        let check = self.tree_path_check();
+        let read =
+            move || collect_prompt(targets, unsaved, rules.as_ref(), |path| check(path).is_ok());
         let Some(proxy) = self.link.proxy.clone() else {
             let result = winc_backend::remote::allow_blocking(read);
             self.prompt_copied(result);
@@ -94,16 +97,25 @@ impl App {
 fn collect_prompt(
     targets: Vec<(PathBuf, PathBuf)>,
     mut unsaved: HashMap<PathBuf, ropey::Rope>,
+    rules: Option<&winc_editor::Rules>,
+    permits: impl Fn(&std::path::Path) -> bool,
 ) -> Result<Prompt, PromptCopyError> {
     let mut seen = HashSet::new();
     let mut files = Vec::new();
     let mut skipped = 0;
     for (target, root) in targets {
+        if !permits(&target) {
+            skipped += 1;
+            continue;
+        }
         let metadata = fs::symlink_metadata(&target);
         let paths = match metadata {
             Ok(meta) if meta.is_dir() || target == root && fs::is_dir(&target) => {
-                let mut paths = prompt_folder_paths(&target, MAX_PROMPT_FILES + 1)
-                    .map_err(|_| PromptCopyError::FolderListing)?;
+                let mut paths = match rules {
+                    Some(rules) => Prompt::project_paths(&target, MAX_PROMPT_FILES + 1, rules),
+                    None => prompt_folder_paths(&target, MAX_PROMPT_FILES + 1),
+                }
+                .map_err(|_| PromptCopyError::FolderListing)?;
                 paths.sort_unstable();
                 paths
             }
@@ -139,7 +151,7 @@ fn collect_prompt(
             });
         }
     }
-    let mut prompt = winc_editor::prompt(files);
+    let mut prompt = Prompt::collect_checked(files, permits);
     prompt.skipped += skipped;
     Ok(prompt)
 }

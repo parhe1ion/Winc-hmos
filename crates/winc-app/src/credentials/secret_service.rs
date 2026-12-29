@@ -24,6 +24,11 @@ struct Session {
 
 impl Session {
     fn open() -> zbus::Result<Session> {
+        if cfg!(target_env = "ohos") {
+            return Err(zbus::Error::Failure(
+                winc_i18n::t!("settings-plugin-secret-unavailable").to_owned(),
+            ));
+        }
         let connection = Connection::session()?;
         let service = proxy(&connection, ROOT, "Service")?;
         let (_, path): (OwnedValue, OwnedObjectPath) =

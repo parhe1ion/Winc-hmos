@@ -164,6 +164,16 @@ impl App {
         let Some(doc) = self.editor.active().filter(|_| self.active_is_http()) else {
             return false;
         };
+        if self.is_embedded() {
+            self.notify(
+                NoticeKind::Warning,
+                t!(
+                    "common-action-unavailable",
+                    action = t!("cmd-send-http-request")
+                ),
+            );
+            return true;
+        }
         let line = line.unwrap_or_else(|| doc.text().line_of(doc.selection.head));
         let request = doc
             .text()
@@ -449,6 +459,32 @@ pub(crate) fn send_error(error: &SendError) -> String {
             crate::web::Failure::from_curl(*code, stderr, proxied).message()
         }
     }
+}
+
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_http_keeps_request_lines_without_starting_curl() {
+    let mut editor = winc_editor::Editor::default();
+    editor.new_untitled();
+    let mut app = App::for_test(editor, winc_config::Config::default());
+    app.host = Some(Default::default());
+    assert!(!app.send_http_request(None));
+    let language = app.editor.find_language("http").unwrap();
+    app.editor.choose_active_language(language);
+    app.on_ime(winit::event::Ime::Commit("GET http://127.0.0.1/".into()));
+    let lines = app
+        .http_request_lines(app.editor.active().unwrap())
+        .unwrap();
+    assert_eq!(&*lines, &[0]);
+    assert!(app.send_http_request(Some(0)));
+    assert!(!app.http_busy());
+    assert!(
+        app.notices
+            .top()
+            .unwrap()
+            .text
+            .contains(t!("cmd-send-http-request"))
+    );
 }
 
 #[test]

@@ -285,7 +285,11 @@ impl App {
             return;
         };
         let (from, name) = (path.clone(), input);
-        let rename = move || winc_editor::rename_at(&root, &from, &name);
+        let check = self.tree_path_check();
+        let rename = move || {
+            check(&from)?;
+            winc_editor::rename_at(&root, &from, &name)
+        };
         self.file_work(&path.clone(), rename, move |app, renamed| {
             app.entry_renamed(entry, &path, renamed);
         });
@@ -340,6 +344,7 @@ impl App {
     pub(in crate::app) fn can_delete_entry(&self, path: &Path) -> bool {
         self.editor.workspace.as_ref().is_some_and(|workspace| {
             workspace.folder_of(path).is_some()
+                && workspace.permits_path(path)
                 && !path
                     .components()
                     .any(|part| part == std::path::Component::ParentDir)
@@ -360,6 +365,8 @@ impl App {
             return;
         }
 
+        // 嵌入窗口没有桌面废纸篓，始终在应用内明确确认永久删除。
+        let permanent = permanent || self.is_embedded();
         // 远端和 WSL 路径不经过废纸篓。混选时同样警示，但本机文件仍交给废纸篓。
         let unrecoverable = permanent || has_unrecoverable(&paths);
         if !unrecoverable && self.focus == Focus::Tree && self.config.confirm_delete == Some(false)
@@ -368,6 +375,25 @@ impl App {
             return;
         }
 
+        // 保存用户即将确认的对象。确认期间同一路径可能被其他程序换成另一个文件或目录。
+        #[cfg(feature = "embedded")]
+        let confirmed = if self.is_embedded() {
+            let mut entries = Vec::with_capacity(paths.len());
+            for path in &paths {
+                let Ok(meta) = winc_backend::fs::symlink_metadata(path) else {
+                    self.notify(NoticeKind::Error, t!("workspace-delete-changed"));
+                    return;
+                };
+                if !meta.is_file() && !meta.is_dir() {
+                    self.notify(NoticeKind::Error, t!("workspace-delete-changed"));
+                    return;
+                }
+                entries.push((path.clone(), meta));
+            }
+            Some(entries)
+        } else {
+            None
+        };
         let message = self.delete_prompt(&paths, unrecoverable);
         let (detail, action) = if unrecoverable {
             (
@@ -387,7 +413,16 @@ impl App {
             vec![action, AlertButton::cancel(t!("common-cancel"))],
             None,
             false,
-            move |i, _| (i == 0).then(|| UserEvent::Delete(paths.clone(), permanent)),
+            move |i, _| {
+                if i != 0 {
+                    return None;
+                }
+                #[cfg(feature = "embedded")]
+                if let Some(entries) = &confirmed {
+                    return Some(UserEvent::DeleteAuthorized(entries.clone()));
+                }
+                Some(UserEvent::Delete(paths.clone(), permanent))
+            },
         );
     }
 
@@ -410,19 +445,83 @@ impl App {
         }
     }
 
+    /// 确认后重新核对当前工作区，在后台任务真正执行时逐项核对版本。普通文件始终只按文件删除。
+    #[cfg(feature = "embedded")]
+    pub(in crate::app) fn delete_authorized(
+        &mut self,
+        entries: Vec<(PathBuf, winc_backend::fs::Metadata)>,
+    ) {
+        if !self.is_embedded() || entries.iter().any(|(path, _)| !self.can_delete_entry(path)) {
+            self.notify(NoticeKind::Error, t!("workspace-delete-changed"));
+            return;
+        }
+        self.wait_for_saves();
+        let Some(root) = self.editor.root().map(Path::to_owned) else {
+            return;
+        };
+        let changes = entries.iter().map(|(path, _)| path.clone()).collect();
+        let check = self.tree_path_check();
+        let delete = move || {
+            let remove = |path: &Path, expected: winc_backend::fs::Metadata| {
+                check(path)?;
+                if path == root || winc_backend::fs::symlink_metadata(path)? != expected {
+                    return Err(std::io::Error::other(t!("workspace-delete-changed")));
+                }
+                if expected.is_dir() {
+                    return winc_backend::fs::remove_all(path);
+                }
+                let access = winc_backend::fs::FileAccess {
+                    root: Some(&root),
+                    limit: 0,
+                    session: None,
+                    deadline: std::time::Instant::now() + std::time::Duration::from_secs(5),
+                    cancelled: &|| false,
+                };
+                access.remove_file_checked(path, Some(expected))
+            };
+            entries
+                .into_iter()
+                .map(|(path, expected)| {
+                    let result = remove(&path, expected);
+                    (path, result)
+                })
+                .unzip()
+        };
+        self.file_work_in_background(Some(changes), delete, |app, (paths, results)| {
+            app.entries_deleted(paths, results, true);
+        });
+    }
+
     /// 把 `paths` 里的各项删除：`permanent` 时直接删除，否则移到废纸篓（远端的路径总是直接
     /// 删除）。
     ///
     /// 删除在后台线程上执行。其中文件对应的标签：没有修改的关闭，有修改的保留，内容仍在，保存时
     /// 会重新创建文件。某一项删除失败时提示原因，其余各项仍然删除。
     pub(in crate::app) fn delete_entries(&mut self, mut paths: Vec<PathBuf>, permanent: bool) {
+        if self.is_embedded() {
+            self.notify(NoticeKind::Error, t!("workspace-delete-changed"));
+            return;
+        }
         // 先等待后台保存完成，否则已删除的文件会被保存重新写出。远端的保存与删除按顺序执行。
         if !paths.iter().any(|path| winc_backend::is_remote(path)) {
             self.wait_for_saves();
         }
         let changes = Some(paths.clone());
         let trash = self.trash;
+        let check = self.tree_path_check();
         let delete = move || {
+            if paths.iter().any(|path| check(path).is_err()) {
+                let denied = paths
+                    .iter()
+                    .map(|_| {
+                        Err(std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            t!("workspace-file-authorization"),
+                        ))
+                    })
+                    .collect();
+                return (paths, denied);
+            }
             // 先排队的删除已经删掉的路径不再删除，也不算失败。
             paths.retain(|path| !crate::system::is_gone(path));
             if !permanent {
@@ -575,5 +674,88 @@ impl App {
                 .map(Path::to_path_buf);
         }
         self.editor.active().and_then(|d| d.path.clone())
+    }
+}
+
+#[cfg(all(test, feature = "embedded", unix))]
+mod tests {
+    use std::fs;
+    use std::sync::mpsc::Receiver;
+    use std::time::Duration;
+
+    use super::*;
+    use winit::keyboard::{Key, NamedKey};
+
+    fn workspace(root: &Path) -> (App, Receiver<UserEvent>) {
+        let mut app = App::for_test(
+            winc_editor::Editor::for_authorized_files(),
+            Default::default(),
+        );
+        let (proxy, events) = crate::winc::WindowProxy::embedded();
+        app.link.proxy = Some(proxy);
+        app.host = Some(Default::default());
+        app.open_authorized_folder(root).unwrap();
+        app.config.confirm_delete = Some(false);
+        (app, events)
+    }
+
+    fn confirm(app: &mut App, events: &Receiver<UserEvent>) {
+        assert!(app.alert_key(&Key::Named(NamedKey::Enter), false));
+        assert!(app.overlays.alert.is_none());
+        while app.file_work_pending() {
+            app.handle_event(events.recv_timeout(Duration::from_secs(10)).unwrap());
+        }
+    }
+
+    #[test]
+    fn embedded_delete_rejects_new_objects_at_confirmed_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = winc_config::files::canonicalize(temp.path()).unwrap();
+        let file = root.join("file");
+        let changed = root.join("changed");
+        let directory = root.join("dir");
+        fs::write(&file, "old").unwrap();
+        fs::write(&changed, "old").unwrap();
+        fs::create_dir(&directory).unwrap();
+        let (mut app, events) = workspace(&root);
+        app.ask_delete_all(
+            vec![file.clone(), changed.clone(), directory.clone()],
+            false,
+        );
+        fs::rename(&file, root.join("old-file")).unwrap();
+        fs::rename(&changed, root.join("old-changed")).unwrap();
+        fs::rename(&directory, root.join("old-dir")).unwrap();
+        fs::create_dir(&file).unwrap();
+        fs::write(file.join("child"), "keep").unwrap();
+        fs::write(&changed, "new").unwrap();
+        fs::create_dir(&directory).unwrap();
+        fs::write(directory.join("child"), "keep").unwrap();
+        confirm(&mut app, &events);
+        assert_eq!(fs::read_to_string(file.join("child")).unwrap(), "keep");
+        assert_eq!(fs::read_to_string(&changed).unwrap(), "new");
+        assert_eq!(fs::read_to_string(directory.join("child")).unwrap(), "keep");
+    }
+
+    #[test]
+    fn embedded_delete_requires_confirmation_and_keeps_unsaved_text() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = winc_config::files::canonicalize(temp.path()).unwrap();
+        let file = root.join("file");
+        let dir = root.join("dir");
+        fs::write(&file, "text").unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("child"), "child").unwrap();
+        let (mut app, events) = workspace(&root);
+        let index = app.editor.open(&file);
+        app.editor.documents[index].execute(winc_editor::Command::Insert("draft ".into()), 10, 4);
+        app.ask_delete_all(vec![file.clone(), dir.clone()], false);
+        assert!(app.alert_key(&Key::Named(NamedKey::Escape), false));
+        assert!(file.is_file() && dir.is_dir());
+        app.ask_delete_all(vec![file.clone(), dir.clone()], false);
+        confirm(&mut app, &events);
+        assert!(!file.exists() && !dir.exists());
+        let doc = app.editor.active().unwrap();
+        assert!(doc.is_dirty() && doc.deleted_on_disk());
+        assert_eq!(doc.text_range(0, 100).unwrap(), "draft text");
     }
 }

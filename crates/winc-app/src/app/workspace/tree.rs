@@ -1126,13 +1126,14 @@ impl App {
             return;
         }
 
-        let Some(root) = self.folder_root(&entry.dir) else {
+        let Some(workspace) = self.editor.workspace.as_ref() else {
             self.flash(winc_i18n::t!("workspace-open-folder-first"));
             self.relayout();
             self.request_redraw();
             return;
         };
-        let (dir, name, contents) = (entry.dir.clone(), input.clone(), entry.contents.clone());
+        let create_at = workspace.prepare_create(&entry.dir);
+        let (name, contents) = (input.clone(), entry.contents.clone());
         let kind = match contents {
             Some(_) => EntryKind::File,
             None => entry.kind,
@@ -1140,7 +1141,7 @@ impl App {
         let saves = entry.save.is_some();
         let create = move || {
             let contents = contents.as_deref().unwrap_or(&[]);
-            let path = winc_editor::create_at(&root, &dir, &name, kind, contents)?;
+            let path = create_at(&name, kind, contents)?;
             // 远端的文件由后台的保存写入文档的内容，保存之前要核对文件的信息并取得适用的设置。
             let (found, config) = match saves && winc_backend::is_remote(&path) {
                 true => (

@@ -7,6 +7,7 @@ use winc_editor::DocumentId;
 
 use super::pages::PluginPage;
 use super::*;
+use crate::app::input::keyboard::KeyEvent;
 use crate::app::terminal::{Dock, header_height};
 
 /// 终端停靠栏中打开的页面和选中的页面。
@@ -136,7 +137,7 @@ impl App {
     }
 
     /// 处理键盘焦点在停靠页面上时的按键 `event`，见 [`App::on_key_docked_page`]。
-    pub(in crate::app) fn on_key_dock_page(&mut self, event: &winit::event::KeyEvent) {
+    pub(in crate::app) fn on_key_dock_page(&mut self, event: &KeyEvent) {
         self.on_key_docked_page(self.shown_dock_page(), event);
     }
 

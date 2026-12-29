@@ -1,0 +1,19 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "Winc code editor for HarmonyOS PC" },
+    { "name": "paste_reason", "value": "Read text from the clipboard when you paste" },
+    { "name": "forget_title", "value": "Revoke file and folder access" },
+    { "name": "forget_message", "value": "Close saved files, clear their recovery records and revoke access. Untitled drafts will be kept." },
+    { "name": "cancel", "value": "Cancel" },
+    { "name": "revoke", "value": "Revoke" },
+    { "name": "retry", "value": "Retry" },
+    { "name": "temporary_grant", "value": "Access is limited to the current session." },
+    { "name": "stage_error", "value": "Cannot monitor this window. Save your files before closing it." },
+    { "name": "clipboard_denied", "value": "Allow Winc to read the clipboard in the system privacy settings." },
+    { "name": "local_files", "value": "Select a local file or folder." },
+    { "name": "initial_error", "value": "Unable to restore the workspace. %s" },
+    { "name": "picker_error", "value": "Unable to select a file. %s" },
+    { "name": "clipboard_error", "value": "Clipboard unavailable. %s" },
+    { "name": "revoke_error", "value": "Cannot revoke access. Winc will retry on launch. System error %s" }
+  ]
+}

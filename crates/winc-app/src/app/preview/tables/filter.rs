@@ -301,9 +301,11 @@ impl App {
                 true
             }
             Key::Character(s) if cmd && s.eq_ignore_ascii_case("v") => {
-                if let Some(text) = self.clipboard_text() {
-                    self.append_table_filter_search(col, &text);
-                }
+                self.read_clipboard_text(move |app, text| {
+                    if app.active_table_filter_column() == Some(col) {
+                        app.append_table_filter_search(col, &text);
+                    }
+                });
                 true
             }
             Key::Character(s) if !cmd && !s.chars().any(char::is_control) => {

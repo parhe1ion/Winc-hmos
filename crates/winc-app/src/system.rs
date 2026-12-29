@@ -32,6 +32,18 @@ pub fn reveal_label() -> &'static str {
     }
 }
 
+/// 只向本机应用传递本机路径。鸿蒙宿主尚未接入外部应用，不能使用 Linux 的桌面服务。
+fn require_desktop_app(path: &Path, action: &str) -> io::Result<()> {
+    winc_backend::ensure_local(path)?;
+    if cfg!(target_env = "ohos") {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            winc_i18n::t!("common-action-unavailable", action = action),
+        ));
+    }
+    Ok(())
+}
+
 /// 用系统为该类文件设置的默认应用打开 `path`。
 ///
 /// # Errors
@@ -39,8 +51,7 @@ pub fn reveal_label() -> &'static str {
 /// 无法启动系统的打开命令（`open`、`xdg-open`）或创建后台线程时返回 `io::Error`。Windows 上没有
 /// 对应的应用或文件不存在时由系统提示。
 pub fn open_with_default_app(path: &Path) -> io::Result<()> {
-    // 交给本机的程序，只接受本机路径：远端主机上的文件无法由本机的程序打开。
-    winc_backend::ensure_local(path)?;
+    require_desktop_app(path, winc_i18n::t!("common-open-with-default-app"))?;
     let safe = if !path.is_absolute() && path.as_os_str().as_encoded_bytes().starts_with(b"-") {
         std::borrow::Cow::Owned(std::path::PathBuf::from(".").join(path))
     } else {
@@ -79,8 +90,7 @@ pub fn open_with_default_app(path: &Path) -> io::Result<()> {
 ///
 /// 路径不在本机、无法启动应用，或者只能退回的默认应用正是本程序时返回 `io::Error`。
 pub fn open_in_browser(path: &Path) -> io::Result<()> {
-    // 交给本机的程序，只接受本机路径：远端主机上的文件无法由本机的程序打开。
-    winc_backend::ensure_local(path)?;
+    require_desktop_app(path, winc_i18n::t!("cmd-open-in-browser"))?;
     if cfg!(test) {
         return Ok(());
     }
@@ -439,8 +449,7 @@ pub fn trash_many(
 /// 无法启动系统的文件管理器命令或创建后台线程时返回 `io::Error`；后台的 D-Bus 调用与 shell
 /// 调用不报告错误。
 pub fn reveal_in_file_manager(path: &Path) -> io::Result<()> {
-    // 交给本机的程序，只接受本机路径：远端主机上的文件无法由本机的程序打开。
-    winc_backend::ensure_local(path)?;
+    require_desktop_app(path, reveal_label())?;
     if path.symlink_metadata().is_err() {
         let folder = path.parent().unwrap_or(path);
         return open_with_default_app(folder);
@@ -556,8 +565,7 @@ pub(crate) fn missing_recent(path: &Path) -> bool {
 ///
 /// 无法启动终端程序时返回 `io::Error`。
 pub fn open_terminal(dir: &Path, app: Option<&str>) -> io::Result<()> {
-    // 交给本机的程序，只接受本机路径：远端主机上的文件无法由本机的程序打开。
-    winc_backend::ensure_local(dir)?;
+    require_desktop_app(dir, winc_i18n::t!("cmd-open-in-terminal"))?;
     if cfg!(target_os = "macos") {
         // `open -a` 按应用名或应用路径（例如 `/Applications/…`）查找应用，并把 `dir` 作为待打开的
         // 文档交给它；终端类应用据此在该目录下新建窗口。
@@ -665,7 +673,7 @@ pub fn local_time() -> (i32, i32, i32, i32, i32, i32) {
 #[cfg(unix)]
 #[allow(unsafe_code)] // localtime_r
 pub fn local_time_at(secs: i64) -> (i32, i32, i32, i32, i32, i32) {
-    let time = secs as libc::time_t;
+    let time = secs as _;
     let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
     // SAFETY: `localtime_r` 只读 `time`、只写传入的结构体，失败时返回空指针。
     if unsafe { libc::localtime_r(&time, tm.as_mut_ptr()).is_null() } {

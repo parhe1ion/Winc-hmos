@@ -5,7 +5,9 @@
 //! 内写在后面的小节优先。
 
 use std::ops::Range;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Weak;
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 use winc_core::indent::Indent;
@@ -179,16 +181,51 @@ pub fn lookup(path: &Path) -> FileConfig {
     merge(path, &files)
 }
 
-/// 同 [`lookup`]。`path` 在远端而当前线程不能等待应答时不查找，返回 `None`。
-pub(super) fn lookup_ready(path: &Path) -> Option<FileConfig> {
-    let ready = !winc_backend::is_remote(path) || winc_backend::remote::may_block();
-    ready.then(|| lookup(path))
+/// 单文件授权不包含相邻配置。工作区关闭后，已打开的标签和排队中的读取也会停止查找。
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Scope {
+    #[default]
+    Desktop,
+    Authorized(Weak<PathBuf>),
+}
+
+const CONFIG_LIMIT: usize = 256 << 10;
+
+impl Scope {
+    pub(crate) fn lookup(&self, path: &Path) -> FileConfig {
+        let Self::Authorized(grant) = self else {
+            return lookup(path);
+        };
+        // 仅读取路径副本，避免后台任务延长目录授权。
+        let Some(root) = grant.upgrade().as_deref().cloned() else {
+            return FileConfig::default();
+        };
+        if !path.starts_with(&root)
+            || !winc_config::files::canonicalize(&root).is_ok_and(|p| p == root)
+        {
+            return FileConfig::default();
+        }
+        let access = winc_backend::fs::FileAccess {
+            root: Some(&root),
+            limit: CONFIG_LIMIT,
+            session: None,
+            deadline: Instant::now() + Duration::from_secs(1),
+            cancelled: &|| grant.strong_count() == 0,
+        };
+        scoped(path, &access)
+    }
+
+    /// 远端路径在界面线程上沿用上次读得的设置。
+    pub(super) fn lookup_ready(&self, path: &Path) -> Option<FileConfig> {
+        let ready = !winc_backend::is_remote(path) || winc_backend::remote::may_block();
+        ready.then(|| self.lookup(path))
+    }
 }
 
 /// 范围内的配置与正文共用连接和时限，限制目录层数与配置总量。
 pub(super) fn scoped(path: &Path, access: &winc_backend::fs::FileAccess<'_>) -> FileConfig {
     let mut files = Vec::new();
-    let mut remaining = 256 << 10;
+    let mut remaining = CONFIG_LIMIT;
     for dir in path.ancestors().skip(1).take(32) {
         if remaining == 0
             || (access.cancelled)()

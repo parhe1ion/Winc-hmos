@@ -84,6 +84,8 @@ impl App {
         } else {
             self.result_document_index(&at.0)
         };
+        let restricted = self.restricted_workspace();
+        let check = self.tree_path_check();
         let open = index.and_then(|index| self.editor.documents.get_mut(index));
         let document = open.as_ref().map(|doc| {
             (
@@ -120,13 +122,17 @@ impl App {
         let mut pending = None;
         let empty = || (Vec::new(), Vec::new(), true);
         let read = move |path: &std::path::Path| {
+            if check(path).is_err() {
+                return empty();
+            }
             Document::read_search_preview(path)
                 .map_or_else(|_| empty(), |mut doc| read_lines(&mut doc, first, count))
         };
         let (lines, tokens, settled) = match open {
             Some(doc) => read_lines(doc, first, count),
             None if at.0.as_os_str().is_empty() => empty(),
-            None if winc_backend::is_remote(&at.0)
+            None if restricted
+                || winc_backend::is_remote(&at.0)
                 || winc_backend::fs::metadata(&at.0).is_ok_and(|m| m.len > 512 << 10) =>
             {
                 let (send, receive) = mpsc::channel();

@@ -649,7 +649,7 @@ impl App {
     ///
     /// 窗口看不见时跳过绘制；当前标签还在后台读取时保留上一帧；绘制后重新判断悬停目标，
     /// 并安排下一帧。
-    pub(super) fn redraw(&mut self) {
+    pub(in crate::app) fn redraw(&mut self) {
         // 看不见时不画（`dirty` 留着），又看得见时再画；不再保留过期的帧后回调。
         if self.unseen() {
             self.frame.after_paint = None;

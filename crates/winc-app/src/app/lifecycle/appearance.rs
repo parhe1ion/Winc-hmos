@@ -106,22 +106,31 @@ impl App {
         self.set_theme(theme.unwrap_or(current));
     }
 
+    /// 嵌入窗口沿用宿主最近报告的外观，切回自动模式时立即生效。
+    pub(in crate::app) fn system_theme(&self) -> Option<Theme> {
+        #[cfg(feature = "embedded")]
+        if let Some(host) = &self.host {
+            return host.system_theme;
+        }
+        self.native_system_theme()
+    }
+
     /// 系统当前的外观，取不到时为深色；还没有窗口时返回 `None`。
     #[cfg(target_os = "macos")]
-    pub(in crate::app) fn system_theme(&self) -> Option<Theme> {
+    fn native_system_theme(&self) -> Option<Theme> {
         let window = self.window.handle.as_ref()?;
         Some(window.theme().unwrap_or(Theme::Dark))
     }
 
     /// 注册表中的系统外观，读取失败时为深色。不依赖窗口，建窗口之前也能取得。
     #[cfg(windows)]
-    pub(in crate::app) fn system_theme(&self) -> Option<Theme> {
+    fn native_system_theme(&self) -> Option<Theme> {
         Some(crate::windows::system_theme().unwrap_or(Theme::Dark))
     }
 
     /// 门户报告的系统外观（见 `crate::color_scheme`），取不到时为深色。
     #[cfg(all(unix, not(target_os = "macos")))]
-    pub(in crate::app) fn system_theme(&self) -> Option<Theme> {
+    fn native_system_theme(&self) -> Option<Theme> {
         Some(crate::color_scheme::current().unwrap_or(Theme::Dark))
     }
 
@@ -238,6 +247,12 @@ impl App {
     ///
     /// 渲染层无法使用配置的字体时，返回面向用户的错误说明。
     pub(in crate::app) fn apply_fonts(&mut self) -> Result<(), String> {
+        #[cfg(feature = "embedded")]
+        let fonts = match &self.host {
+            Some(host) => embedded_fonts(&self.config, &host.fonts),
+            None => font_set(&self.config),
+        };
+        #[cfg(not(feature = "embedded"))]
         let fonts = font_set(&self.config);
         let unusable = || winc_i18n::t!("workspace-font-unusable").to_owned();
         match &mut self.frame.renderer {
@@ -384,6 +399,15 @@ pub(crate) fn font_set(config: &Config) -> FontSet {
     fonts
 }
 
+/// 首次加载和修改字体设置时都将宿主的系统字体排在用户配置的字体之后。
+#[cfg(feature = "embedded")]
+pub(in crate::app) fn embedded_fonts(config: &Config, fallback: &FontSet) -> FontSet {
+    let mut fonts = font_set(config);
+    fonts.ui.extend_from_slice(&fallback.ui);
+    fonts.mono.extend_from_slice(&fallback.mono);
+    fonts
+}
+
 /// 返回排在编辑区字体之后、系统等宽字体之前的首选等宽字体，在 macOS 的用户与系统字体目录中
 /// 按文件名查找。
 ///
@@ -467,6 +491,27 @@ pub(super) fn configured_theme_slot(config: &Config, themes: &Themes, dark: bool
 mod tests {
     use super::windows_desktop_text_settings;
     use cpui_render::{DesktopAntialias, SubpixelOrder};
+
+    #[cfg(feature = "embedded")]
+    #[test]
+    fn embedded_fonts_keep_configured_order_and_host_fallbacks() {
+        use super::{Config, FontSet, FontSpec, embedded_fonts, font_set};
+
+        let config = Config {
+            ui_font: Some("User UI".into()),
+            editor_font: Some("User Mono".into()),
+            markdown_font: Some("User Prose".into()),
+            ..Config::default()
+        };
+        let mut fallback = FontSet::default();
+        fallback.ui.push(FontSpec::Name("Host UI".into()));
+        fallback.mono.push(FontSpec::Name("Host Mono".into()));
+        let desktop = font_set(&config);
+        let fonts = embedded_fonts(&config, &fallback);
+        assert_eq!(fonts.ui, [desktop.ui, fallback.ui].concat());
+        assert_eq!(fonts.mono, [desktop.mono, fallback.mono].concat());
+        assert_eq!(fonts.stacks, desktop.stacks);
+    }
 
     #[test]
     fn windows_font_smoothing_maps_to_cleartype_grayscale_or_none() {

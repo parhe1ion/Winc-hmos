@@ -4,13 +4,13 @@
 //! 告诉插件页面已关闭。插件不再提供页面时去掉它，正在显示时侧栏回到文件树。
 
 use winc_editor::DocumentId;
-use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use super::code::PageIcon;
 use super::interface::IconPixels;
 use super::pages::{PageEvent, PageState, PluginPage};
 use super::*;
+use crate::app::input::keyboard::KeyEvent;
 use winc_layout::SidebarView;
 
 /// 插件页面图标的边长（逻辑像素）。

@@ -55,6 +55,8 @@ impl App {
         let palette = Arc::clone(&themes.list(dark)[slot].palette);
 
         let mut app = Self {
+            #[cfg(feature = "embedded")]
+            host: None,
             editor,
             terminal: terminal::TerminalPanel::default(),
             run: terminal::run::RunConfigs::default(),

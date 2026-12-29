@@ -118,12 +118,17 @@ impl App {
             }
         }
         for (path, lines) in jobs {
+            let check = self.tree_path_check();
             let rows = &mut self.search_dialog.rows;
             rows.pending.insert(path.clone());
             let (sender, generation) = (rows.sender.clone(), rows.generation);
             let proxy = self.link.proxy.clone();
             winc_editor::background::spawn(move || {
-                let states = row_states(&path, &lines);
+                let states = if check(&path).is_ok() {
+                    row_states(&path, &lines)
+                } else {
+                    Some(Vec::new())
+                };
                 if sender.send((generation, path, states)).is_ok()
                     && let Some(proxy) = proxy
                 {

@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use winc_config::TreeSortOrder;
 use winc_i18n::t;
@@ -153,6 +154,8 @@ pub struct Workspace {
 /// 尚未读取的目录：拍平时遇到的记入 `wanted`，交给后台读取后移入 `requested`，读好后移除。
 #[derive(Default)]
 struct Missing {
+    /// 读取目录及其后台任务共用的授权范围。
+    project: Option<Arc<Project>>,
     wanted: Vec<PathBuf>,
     requested: HashSet<PathBuf>,
     /// 展开时未能读取的目录：读好后继续展开它下面连续的单子目录（见 `expand_chain`）。
@@ -189,7 +192,7 @@ impl Workspace {
     ///
     /// 目录不存在、没有读权限，或读取顶层目录失败时返回对应的 `std::io::Error`。
     pub fn open(root: &Path) -> io::Result<Self> {
-        Self::open_with(root, false)
+        Self::open_with(root, false, None)
     }
 
     /// 同 [`Workspace::open`]，但此后都不在调用的线程上读目录：要显示而没有读过的目录先是空的，
@@ -202,7 +205,7 @@ impl Workspace {
     ///
     /// 目录不存在时返回对应的 `std::io::Error`。
     pub fn open_later(root: &Path) -> io::Result<Self> {
-        Self::open_with(root, true)
+        Self::open_with(root, true, None)
     }
 
     /// 后台是否没能读出打开的目录本身（没有权限等）；只报告一次。
@@ -210,7 +213,7 @@ impl Workspace {
         std::mem::take(&mut self.missing.unreadable)
     }
 
-    fn open_with(root: &Path, later: bool) -> io::Result<Self> {
+    fn open_with(root: &Path, later: bool, project: Option<Arc<Project>>) -> io::Result<Self> {
         let (root, real) = folder_path(root)?;
         let name = root.file_name().map_or_else(
             || root.display().to_string(),
@@ -243,6 +246,7 @@ impl Workspace {
             expanded: HashSet::from([root]),
             children: HashMap::new(),
             missing: Missing {
+                project,
                 deferring: later,
                 opening: later,
                 ..Missing::default()
@@ -787,7 +791,7 @@ impl Workspace {
         kind: EntryKind,
         contents: &[u8],
     ) -> io::Result<PathBuf> {
-        let path = create_at(self.folder_or_root(dir), dir, name, kind, contents)?;
+        let path = self.prepare_create(dir)(name, kind, contents)?;
         self.created(&path);
         Ok(path)
     }
@@ -808,6 +812,7 @@ impl Workspace {
     /// 名称无效时返回 `InvalidInput`，目标已被其他项占用时返回 `AlreadyExists`。
     pub fn rename(&mut self, path: &Path, name: &str) -> io::Result<PathBuf> {
         self.refuse_folder(path)?;
+        self.missing.access().require(path)?;
         let target = rename_at(self.folder_or_root(path), path, name)?.path;
         if target != path {
             self.relocated(path, &target);
@@ -825,6 +830,9 @@ impl Workspace {
     /// `AlreadyExists`。
     pub fn move_into(&mut self, path: &Path, dir: &Path) -> io::Result<PathBuf> {
         self.refuse_folder(path)?;
+        let access = self.missing.access();
+        access.require(path)?;
+        access.require(dir)?;
         let target = move_at(self.folder_or_root(dir), path, dir)?.path;
         if target != path {
             self.relocated(path, &target);
@@ -839,6 +847,9 @@ impl Workspace {
     ///
     /// 同 [`copy_entry`]。
     pub fn copy_into(&mut self, source: &Path, dir: &Path) -> io::Result<PathBuf> {
+        let access = self.missing.access();
+        access.require(source)?;
+        access.require(dir)?;
         let target = copy_entry(self.folder_or_root(dir), source, dir, &Copying::default())?;
         self.created(&target);
         Ok(target)
@@ -999,7 +1010,7 @@ fn cached_children(
     }
     // 要用元数据时这里只按名称列出，不逐项查询元数据；后台带元数据重读后由
     // [`Workspace::apply_scan`] 换入。
-    let listed = list_dir_with(dir, listing.quick());
+    let listed = missing.access().read(dir, listing.quick());
     let children: Rc<[DirEntry]> = match listed {
         Ok(children) => {
             if listing.metadata() && !children.is_empty() {
@@ -1395,6 +1406,9 @@ fn same_entry(a: &Path, b: &Path) -> bool {
     a.parent() == b.parent() && lower(a) == lower(b)
 }
 
+mod access;
+pub(super) use access::direct_path;
+use access::{Access, Project};
 mod folders;
 pub use folders::FolderLinks;
 use folders::folder_path;

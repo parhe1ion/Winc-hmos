@@ -446,6 +446,36 @@ fn tab_context_menu_closes_others_right_and_saved() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_status_menu_confirms_before_discarding_edits() {
+    use crate::app::status::status_bar::StatusItem;
+    let dir = sample_folder("embedded-reopen");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.config.ui_animations = Some(false);
+    app.host = Some(Default::default());
+    app.run(Command::Insert("draft".into()));
+    for command in [MenuCommand::ReopenHex, MenuCommand::ReopenEncoding(0)] {
+        paint(&mut app);
+        app.open_status_menu(StatusItem::Encoding);
+        assert!(app.overlays.context_menu.as_ref().unwrap().popup.is_some());
+        assert!(menu_commands(&app).contains(&(command, true)));
+        app.run_menu_command(command);
+        assert!(app.overlays.alert.is_some());
+        app.embedded_key("escape", false, false, false, true);
+        app.embedded_key("escape", false, false, false, false);
+        assert!(app.overlays.alert.is_none());
+        let doc = app.editor.active().unwrap();
+        assert!(doc.hex.is_none() && doc.is_dirty());
+        assert_eq!(doc.text().substring(0, 5), "draft");
+    }
+    app.show_hex();
+    app.embedded_key("enter", false, false, false, true);
+    app.embedded_key("enter", false, false, false, false);
+    assert!(app.hex_active());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 二进制文件「以文本打开」以后，编码菜单里「通过编码重新打开」的各项可用，选了 UTF-16 LE 就按它
 /// 显示，不再只读。
 #[test]

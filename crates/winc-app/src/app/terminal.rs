@@ -44,9 +44,8 @@ use winc_editor::panes::Axis;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use winit::event::{ElementState, KeyEvent};
+use winit::event::ElementState;
 use winit::keyboard::{Key, NamedKey};
-use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use cpui_render::{Color, Rect};
 use winc_config::{OptionAsMeta, TerminalGroup, TerminalSession};
@@ -57,6 +56,7 @@ use winc_pty::protocol::{Event, FromHelper, MAGIC, Modes, Size, Theme, ToHelper,
 
 use super::animation::{Clock, SIDEBAR_ANIMATION};
 use super::{App, CloseRequest, Focus, UserEvent};
+use crate::app::input::keyboard::KeyEvent;
 use winc_theme::{Palette, TOP_BAR, TOP_BAR_END};
 
 pub(crate) use blocks::{ErrorNav, format_duration};

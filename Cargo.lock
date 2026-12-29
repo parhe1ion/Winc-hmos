@@ -2048,7 +2048,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2415,7 +2415,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2428,7 +2428,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2910,9 +2910,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "pin-project-lite",
 ]
@@ -3356,6 +3356,8 @@ dependencies = [
  "ropey",
  "roxmltree",
  "security-framework",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "unicode-segmentation",
@@ -3367,7 +3369,6 @@ dependencies = [
  "winc-core",
  "winc-editor",
  "winc-emoji",
- "winc-grid",
  "winc-i18n",
  "winc-keymap",
  "winc-layout",
@@ -3450,15 +3451,6 @@ name = "winc-emoji"
 version = "0.0.0"
 
 [[package]]
-name = "winc-grid"
-version = "0.0.0"
-dependencies = [
- "cpui-render",
- "winc-core",
- "winc-emoji",
-]
-
-[[package]]
 name = "winc-i18n"
 version = "0.0.0"
 dependencies = [
@@ -3513,21 +3505,7 @@ dependencies = [
 name = "winc-ohos"
 version = "0.0.0"
 dependencies = [
- "cpui-render",
- "ropey",
- "serde",
- "serde_json",
- "tempfile",
- "unicode-segmentation",
- "winc-backend",
- "winc-config",
- "winc-core",
- "winc-editor",
- "winc-grid",
- "winc-i18n",
- "winc-search",
- "winc-syntax",
- "winc-theme",
+ "winc-app",
 ]
 
 [[package]]

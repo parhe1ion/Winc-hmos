@@ -13,7 +13,7 @@ const EMPTY_PREEDIT_GRACE: Duration = Duration::from_millis(100);
 
 /// 空组字事件可能先于提交到达，保留接收位置直至提交或下一次组字。
 #[derive(Clone, PartialEq, Eq)]
-enum Recipient {
+pub(in crate::app) enum Recipient {
     Popup,
     Editor(Option<winc_editor::DocumentId>),
     Diff(winc_editor::DocumentId, Option<std::path::PathBuf>),
@@ -63,7 +63,7 @@ impl App {
         }
     }
 
-    fn ime_recipient(&self) -> Recipient {
+    pub(in crate::app) fn ime_recipient(&self) -> Recipient {
         if self.popup().is_some() {
             return Recipient::Popup;
         }

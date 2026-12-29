@@ -93,7 +93,8 @@ impl App {
                 .text()
                 .snapshot()
                 .map_or(Source::Preview, Source::Document),
-            None if path.as_os_str().is_empty()
+            None if self.restricted_workspace()
+                || path.as_os_str().is_empty()
                 || untitled_id(path).is_some()
                 || winc_backend::is_remote(path) =>
             {

@@ -13,9 +13,9 @@ use crate::app::NoticeKind;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuLabel};
 
 impl App {
-    /// 是否可以向项目添加目录：已打开目录。
+    /// 已打开目录且工作区允许附加目录。
     pub(in crate::app) fn can_add_folder(&self) -> bool {
-        self.editor.root().is_some()
+        self.editor.root().is_some() && !self.restricted_workspace()
     }
 
     /// 返回文件树菜单中管理附加目录的项；`folder` 是右键点中的目录行，空白处为 `None`。
@@ -36,8 +36,15 @@ impl App {
 
     /// 选择要添加的目录：本机目录用系统面板，远端目录在同一主机上从打开目录的上级开始浏览。
     pub(in crate::app) fn ask_add_folder(&mut self) {
-        if self.editor.root().is_none() {
-            self.flash(t!("workspace-add-folder-none"));
+        if !self.can_add_folder() {
+            if self.restricted_workspace() {
+                self.flash(t!(
+                    "common-action-unavailable",
+                    action = t!("cmd-add-folder")
+                ));
+            } else {
+                self.flash(t!("workspace-add-folder-none"));
+            }
             return;
         }
         match self.remote_root_parent() {
@@ -368,6 +375,16 @@ impl App {
     /// 没有项目文件的目录组展开为子菜单，最近目录后提供移除和清空。当前项目可重命名，
     /// 并按类型提供添加目录、保存和关闭操作。
     pub(in crate::app) fn add_folder_entries(&self, menu: &mut Vec<MenuEntry>) {
+        // 系统选择器一次只打开一个授权根目录，宿主没有独立的项目窗口。
+        if self.restricted_workspace() {
+            menu.retain(|item| {
+                matches!(
+                    item,
+                    MenuEntry::Item(MenuCommand::OpenFolder | MenuCommand::CloseFolder, _)
+                )
+            });
+            return;
+        }
         let mut remove: Vec<_> = menu
             .iter()
             .filter_map(|item| match item {

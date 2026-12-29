@@ -152,6 +152,8 @@ pub struct ProjectSearch {
     /// 当前结果对应的条件和工作区根目录。
     query: Option<Query>,
     root: PathBuf,
+    /// 授权目录的规则，重新搜索单个文件时仍然生效。
+    project: Option<Rules>,
     /// 一并搜索的附加目录，见 [`Self::set_extra_folders`]。
     extra: Vec<PathBuf>,
     /// 各个附加目录在相对路径中的前缀和目录，每次 [`Self::start`] 时确定。
@@ -334,7 +336,10 @@ impl ProjectSearch {
         self.wake = Some(wake);
         let source = match mode {
             Mode::Dependencies => Source::Dependencies,
-            Mode::Tree(rules) => Source::Tree(filter, query.include_ignored, rules),
+            Mode::Tree(rules) => {
+                self.project = rules;
+                Source::Tree(filter, query.include_ignored)
+            }
             Mode::Open(files, mut untitled) => {
                 let files = files
                     .into_iter()
@@ -356,6 +361,7 @@ impl ProjectSearch {
         self.job = None;
         self.results = Vec::new();
         self.query = None;
+        self.project = None;
         self.folder = None;
         self.matcher = None;
         self.wake = None;
@@ -592,6 +598,11 @@ impl ProjectSearch {
 
     /// 打开的文件需应用普通掩码；重搜已有结果时，只需防止把其他目录的文件带回结果。
     fn admits(&self, path: &Path, unscoped: Option<&Filter>) -> bool {
+        if let Some(rules) = &self.project
+            && (!path.starts_with(&self.root) || rules.excludes_any(&self.root, path))
+        {
+            return false;
+        }
         match &self.folder {
             Some((_, filter)) => path.starts_with(&self.root) && filter.admits(path),
             None => unscoped.is_none_or(|filter| filter.admits(path)),
@@ -613,6 +624,10 @@ impl ProjectSearch {
             return;
         }
         if !self.admits(path, None) {
+            return;
+        }
+        if self.project.is_some() && !super::tree::direct_path(&self.root, path) {
+            self.remove_file(path);
             return;
         }
         let budget = Budget::new(MAX_RESULTS);

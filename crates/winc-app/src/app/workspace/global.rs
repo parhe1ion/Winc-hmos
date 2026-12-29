@@ -674,14 +674,23 @@ impl App {
             .engine
             .set_extra_folders(self.extra_folders());
         if self.searches_open_only() {
-            let (files, untitled) = Self::open_search_documents(self.searchable_documents());
+            let (files, untitled) = self.open_search_documents(self.searchable_documents());
             self.panels
                 .global
                 .engine
                 .start_in_open(root, &query, files, untitled, wake);
         } else if let Some(root) = root {
             let dirty = self.dirty_ropes();
-            self.panels.global.engine.start(root, &query, dirty, wake);
+            if let Some(rules) = self.authorized_rules().cloned() {
+                self.panels
+                    .global
+                    .engine
+                    .start_project(root, rules, &query, dirty, wake);
+            } else if self.is_embedded() {
+                self.panels.global.engine.clear();
+            } else {
+                self.panels.global.engine.start(root, &query, dirty, wake);
+            }
         }
         self.panels.global.search_start = self.panels.global.engine.version();
         self.panels.global.scroll = 0.0;
@@ -1040,6 +1049,17 @@ impl App {
         };
         let file = &g.engine.results[f];
         let path = file.path.clone();
+        if !self.searches_open_only()
+            && self
+                .editor
+                .workspace
+                .as_ref()
+                .is_some_and(|ws| !ws.permits_path(&path))
+        {
+            self.panels.global.engine.remove_file(&path);
+            self.panels.global.rebuild_rows();
+            return;
+        }
         let search = g.search_start;
         let target = match row {
             ResultRow::Match(_, m) => file.matches.get(m).map(|hit| ResultTarget {

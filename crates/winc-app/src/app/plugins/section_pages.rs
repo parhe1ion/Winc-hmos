@@ -476,7 +476,7 @@ impl App {
     pub(in crate::app) fn on_key_section_page(
         &mut self,
         doc: DocumentId,
-        event: &winit::event::KeyEvent,
+        event: &crate::app::input::keyboard::KeyEvent,
     ) {
         let shown = self.section_page_shown(doc).then_some(doc);
         self.on_key_docked_page(shown, event);

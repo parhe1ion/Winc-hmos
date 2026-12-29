@@ -6,6 +6,10 @@
 //! 系统拒绝改名、目录中不能新建文件，或改名会丢失硬链接、属主或 Windows 上单独设置的权限时，用
 //! 已落盘的临时文件覆盖目标的内容。覆盖中途失败时临时文件留在磁盘上，其中有完整的新内容。
 
+#[cfg(any(target_env = "ohos", all(test, unix)))]
+mod document;
+#[cfg(target_env = "ohos")]
+pub use document::set_document_backup_dir;
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +47,7 @@ pub struct SaveOptions<'a> {
     pub prefer_in_place: bool,
     /// 替换已有文件之前调用，用于把目标文件的属性复制到临时文件；返回错误时放弃保存。
     pub before_replace: Option<BeforeReplace<'a>>,
-    /// 保存要求的磁盘版本。引用的值为空时只可新建文件。本机指定版本时禁止原地写入。
+    /// 保存要求的磁盘版本。引用的值为空时只可新建文件。
     pub expected: Option<&'a Option<Metadata>>,
 }
 
@@ -98,6 +102,9 @@ impl From<io::Error> for SaveError {
 /// Windows 上单独设置的权限时，用临时文件覆盖它的内容。此时开始覆盖后的失败会留下临时文件，错误
 /// 的说明中带有它的路径。
 ///
+/// 鸿蒙系统文档可能只授权了单个文件。带磁盘版本的内存文档在应用私有目录中备份原文和新内容，
+/// 核对授权文件后原地写回。写回失败时尝试恢复原文，恢复失败时保留副本并在错误中给出路径。
+///
 /// # Errors
 ///
 /// 见 [`SaveError`]；`path` 是虚拟路径时还有以 [`SaveError::Io`] 返回的连接的错误。
@@ -133,6 +140,16 @@ pub fn save_resolved(
         let (metadata, resolved) = connection.save(&at.path, options, write)?;
         let real = resolved.as_deref().unwrap_or(&at.path);
         return Ok((metadata, Some(crate::virtual_path(&at.target, real))));
+    }
+    #[cfg(target_env = "ohos")]
+    if path.starts_with("/storage")
+        && options.in_memory
+        && !options.private
+        && options.before_replace.is_none()
+        && let Some(expected) = options.expected
+    {
+        return document::save(document::backup_dir()?, path, *expected, options.bom, write)
+            .map(|metadata| (metadata, None));
     }
     // 本机受版本约束的内容尚未写出，不能先截断目标。远端收齐内容后才调用本机保存。
     let mut local = *options;

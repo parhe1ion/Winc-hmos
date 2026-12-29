@@ -157,6 +157,13 @@ impl App {
             return false;
         };
         let target = to.as_deref().or(doc.path.as_deref());
+        #[cfg(feature = "embedded")]
+        if let Some(host) = &self.host
+            && !target.is_some_and(|path| host.permits(path, saved_as))
+        {
+            self.notify(NoticeKind::Error, t!("workspace-file-authorization"));
+            return false;
+        }
         // 改名、移动或删除的结果尚未返回时文档仍对应原来的路径，立即写入会重新创建已经移走的文件。
         // 上一次保存因远端没有响应而未写完时，也不再提交一次。
         if !saved_as
@@ -224,11 +231,16 @@ impl App {
             }
             return true;
         }
+        let checked = self.is_embedded();
         let Some(doc) = self.editor.document_mut(id) else {
             return false;
         };
         if (background || remote) && to.is_none() {
-            match doc.begin_save() {
+            let job = match doc.path.clone() {
+                Some(path) if checked => doc.begin_checked_save(path).map(Some),
+                _ => doc.begin_save(),
+            };
+            match job {
                 Ok(Some(mut job)) => {
                     if user_config {
                         job.require_private_permissions();
@@ -255,7 +267,10 @@ impl App {
             }
         }
         let old_path = saved_as.then(|| doc.path.clone()).flatten();
-        let result = if user_config {
+        let result = if checked && let Some(path) = to.clone().or_else(|| doc.path.clone()) {
+            doc.begin_checked_save(path)
+                .and_then(|job| doc.finish_save_as(job.run()))
+        } else if user_config {
             doc.save_private(to)
         } else {
             match to {

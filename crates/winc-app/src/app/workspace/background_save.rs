@@ -244,7 +244,9 @@ impl App {
             .document(id)
             .filter(|doc| !doc.is_large())
             .and_then(|doc| doc.path.as_deref());
-        if let Some(path) = path.filter(|path| crate::elevated::can_retry(path, error)) {
+        if let Some(path) =
+            path.filter(|path| !self.is_embedded() && crate::elevated::can_retry(path, error))
+        {
             if cfg!(unix) && self.is_user_config(path) {
                 self.notify(
                     NoticeKind::Error,

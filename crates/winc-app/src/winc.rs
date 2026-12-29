@@ -22,6 +22,8 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(feature = "embedded")]
+use std::sync::mpsc;
 use std::sync::{Arc, Weak};
 use std::time::Instant;
 
@@ -63,14 +65,32 @@ pub struct Envelope {
     pub event: UserEvent,
 }
 
-/// 一个窗口用的事件循环代理：发出的事件都带着收件窗口，用法和 `EventLoopProxy` 一样。
+/// 一个窗口用的事件代理。桌面事件循环按收件窗口分发，单窗口宿主直接接收事件。
 #[derive(Debug, Clone)]
 pub struct WindowProxy {
     to: Recipient,
-    inner: EventLoopProxy<Envelope>,
+    inner: EventSender,
+}
+
+#[derive(Debug, Clone)]
+enum EventSender {
+    Winit(EventLoopProxy<Envelope>),
+    #[cfg(feature = "embedded")]
+    Embedded(mpsc::Sender<UserEvent>),
 }
 
 impl WindowProxy {
+    /// 创建单窗口宿主的后台事件通道。宿主在界面线程上取出事件。
+    #[cfg(feature = "embedded")]
+    pub fn embedded() -> (Self, mpsc::Receiver<UserEvent>) {
+        let (sender, receiver) = mpsc::channel();
+        let proxy = Self {
+            to: Recipient::Active,
+            inner: EventSender::Embedded(sender),
+        };
+        (proxy, receiver)
+    }
+
     /// 把 `event` 送回事件循环，交给这个代理的收件窗口。
     ///
     /// 事件循环已经结束时原样还回来。
@@ -79,10 +99,15 @@ impl WindowProxy {
     ///
     /// 事件循环已经结束时返回 [`EventLoopClosed`]，里面是没送出去的事件。
     pub fn send_event(&self, event: UserEvent) -> Result<(), EventLoopClosed<UserEvent>> {
-        let envelope = Envelope { to: self.to, event };
-        self.inner
-            .send_event(envelope)
-            .map_err(|EventLoopClosed(envelope)| EventLoopClosed(envelope.event))
+        match &self.inner {
+            EventSender::Winit(proxy) => proxy
+                .send_event(Envelope { to: self.to, event })
+                .map_err(|EventLoopClosed(envelope)| EventLoopClosed(envelope.event)),
+            #[cfg(feature = "embedded")]
+            EventSender::Embedded(sender) => {
+                sender.send(event).map_err(|err| EventLoopClosed(err.0))
+            }
+        }
     }
 
     /// 同一个事件循环、交给当前窗口的代理：菜单栏、⌘Q、程序坞的回调用它。
@@ -489,6 +514,11 @@ impl Shared {
     pub fn request(&self, request: Request) {
         self.requests.borrow_mut().push(request);
     }
+
+    /// 取走本轮窗口请求。处理期间新产生的请求留到下一轮。
+    pub(crate) fn take_requests(&self) -> Vec<Request> {
+        self.requests.take()
+    }
 }
 
 /// 新建窗口使用的共享状态：配置和状态文件的位置、备份目录及主题列表。
@@ -656,7 +686,7 @@ impl Winc {
         self.next_key += 1;
         let proxy = self.proxy.as_ref().map(|inner| WindowProxy {
             to: Recipient::Window(key),
-            inner: inner.clone(),
+            inner: EventSender::Winit(inner.clone()),
         });
         (key, proxy)
     }
@@ -771,7 +801,7 @@ impl Winc {
             }
             None => App::clear_chord_menu_keys(),
         }
-        let mut requests = std::mem::take(&mut *self.shared.requests.borrow_mut());
+        let mut requests = self.shared.take_requests();
         // 移动、拖动不用事件循环，在这里就告诉各窗口；发起移动的窗口已经更新过，再做一次没有
         // 变化。放下之后切到放下的窗口：移动前的确认、之后的操作都在那里进行。
         let mut dropped = None;

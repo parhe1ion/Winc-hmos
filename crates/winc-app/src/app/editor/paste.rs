@@ -14,7 +14,8 @@ use crate::app::workspace::copying::copy_outcome;
 use crate::winc::RemoteCopy;
 
 /// 粘贴开始时的文档和选区。文件操作结束后只在原来的编辑位置插入链接。
-struct PasteTarget {
+#[derive(Clone, PartialEq)]
+pub(in crate::app) struct PasteTarget {
     id: DocumentId,
     path: Option<PathBuf>,
     revision: u64,
@@ -23,7 +24,7 @@ struct PasteTarget {
 }
 
 impl PasteTarget {
-    fn new(doc: &Document) -> Self {
+    pub(in crate::app) fn new(doc: &Document) -> Self {
         Self {
             id: doc.id,
             path: doc.path.clone(),
@@ -146,6 +147,10 @@ impl App {
 
     /// 粘贴到编辑区：依次尝试剪贴板中的文件、文本和图片。
     pub(super) fn paste_into_editor(&mut self) {
+        #[cfg(feature = "embedded")]
+        if self.is_embedded() {
+            return self.read_host_clipboard(Self::paste_text);
+        }
         let files = self.clipboard_files();
         if !files.is_empty() {
             self.paste_files(files);

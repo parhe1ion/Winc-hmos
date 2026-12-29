@@ -3,16 +3,19 @@
 //! 设置浮层打开时只处理浮层自己的按键；否则先匹配键位表中的快捷键，再按焦点分发给编辑区、
 //! 各输入框、文件树和搜索结果。
 
+mod event;
 mod ime;
 mod settings;
 
+pub(in crate::app) use event::{KeyEvent, us_shifted};
 pub use ime::ImeState;
+#[cfg(feature = "embedded")]
+pub(in crate::app) use ime::Recipient;
 
 use std::time::Instant;
 
-use winit::event::{ElementState, KeyEvent};
+use winit::event::ElementState;
 use winit::keyboard::{Key, KeyLocation, NamedKey, PhysicalKey};
-use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use winc_core::Selection;
 use winc_editor::{Command, EntryKind, segment_name};
@@ -63,10 +66,7 @@ impl PendingChord {
 }
 
 impl App {
-    /// 处理键盘事件 `event`。先处理拖动与浮层，再按键位表和焦点分发。
-    ///
-    /// 要退出时置 `Closing::quit_requested`，由应用层结束事件循环。
-    pub(in crate::app) fn on_key(&mut self, event: &KeyEvent) {
+    pub(super) fn dispatch_key(&mut self, event: &KeyEvent) {
         if self.input.menu_repeat(event.physical_key, event.repeat) {
             return;
         }
@@ -372,8 +372,7 @@ impl App {
     /// 按键 `event` 不含修饰键时输入的字符，快捷键和输入框里的组合键（Ctrl+V 等）按它识别；
     /// 非拉丁字母的键盘上按住修饰键时换成美式键盘上的字符，见 [`winc_keymap::base_of`]。
     pub(in crate::app) fn key_base(&self, event: &KeyEvent) -> String {
-        let plain = event.key_without_modifiers();
-        winc_keymap::base_of(&plain, event.physical_key, self.pointer.modifiers)
+        winc_keymap::base_of(&event.plain, event.physical_key, self.pointer.modifiers)
     }
 
     /// 将一次按键转换为 [`Stroke`]，参数含义见 [`Stroke::from_event`]。
@@ -403,8 +402,7 @@ impl App {
             && self.pointer.modifiers.control_key()
             && self.pointer.modifiers.alt_key()
             && event.text.as_deref().is_some_and(|text| {
-                !text.chars().any(char::is_control)
-                    && event.key_without_modifiers().to_text() != Some(text)
+                !text.chars().any(char::is_control) && event.plain.to_text() != Some(text)
             })
     }
 

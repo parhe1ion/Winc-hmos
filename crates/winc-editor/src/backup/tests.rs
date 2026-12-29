@@ -25,6 +25,40 @@ fn type_into(doc: &mut Document, at: usize, text: &str) {
 }
 
 #[test]
+fn authorized_backup_skips_neighboring_config_even_when_the_file_was_removed() {
+    let dir = scratch("authorized");
+    fs::write(
+        dir.join(".editorconfig"),
+        "root = true\n[*]\ninsert_final_newline = true\n",
+    )
+    .unwrap();
+    let path = dir.join("file.txt");
+    fs::write(&path, "text").unwrap();
+    let backups = Backups::new(&dir.join("backups"), None);
+    let mut source = Editor::for_authorized_files();
+    let index = source.open(&path);
+    type_into(&mut source.documents[index], 0, "draft ");
+    backups
+        .snapshot(&source.documents[index], &untitled_name(), 0)
+        .unwrap()
+        .write()
+        .unwrap();
+    let backup = backups.read_all().pop().unwrap();
+    for removed in [false, true] {
+        if removed {
+            fs::remove_file(&path).unwrap();
+        }
+        let mut editor = Editor::for_authorized_files();
+        let read = editor.read_backup(&backup).unwrap();
+        let (index, _) = editor.restore_backup_with(&backup, read);
+        let doc = &editor.documents[index];
+        assert_eq!(doc.editorconfig.insert_final_newline, None);
+        assert_eq!(doc.text_range(0, 100).unwrap(), "draft text");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn folder_keys_stay_the_same_across_versions() {
     // 备份子目录以它命名：值变了，升级前留下的备份就找不到了。
     assert_eq!(

@@ -45,6 +45,7 @@ mod popup_menu;
 pub(crate) mod preview;
 mod settings;
 pub(crate) use settings::CachedMdLayout;
+mod shaped;
 mod status;
 mod suggest;
 mod terminal;

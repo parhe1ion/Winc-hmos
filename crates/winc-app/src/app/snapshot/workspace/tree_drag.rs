@@ -61,6 +61,32 @@ fn dropping_on_background_markdown_only_edits_a_writable_target() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_tree_move_waits_for_confirmation() {
+    let dir = drag_folder("embedded-drag-move");
+    let mut app = blank_app(false);
+    app.config.ui_animations = Some(false);
+    app.host = Some(Default::default());
+    app.open_authorized_folder(&dir).unwrap();
+    let source = dir.join("notes.md");
+    let target = dir.join("lib/notes.md");
+    for key in ["escape", "enter"] {
+        paint(&mut app);
+        let notes = row_of(&app, "notes.md");
+        let lib = row_of(&app, "lib");
+        drag_row(&mut app, notes, lib);
+        app.on_mouse_up(MouseButton::Left);
+        assert!(app.overlays.alert.is_some());
+        assert!(source.exists() && !target.exists());
+        app.embedded_key(key, false, false, false, true);
+        app.embedded_key(key, false, false, false, false);
+        assert!(app.overlays.alert.is_none());
+    }
+    assert!(!source.exists() && target.is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn dragging_a_file_onto_a_folder_moves_it_and_its_tab_follows() {
     let dir = drag_folder("drag-move");

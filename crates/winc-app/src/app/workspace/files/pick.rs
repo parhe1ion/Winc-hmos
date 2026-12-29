@@ -205,6 +205,17 @@ impl App {
     /// macOS 和 Windows 使用系统对话框，其他 Unix 平台使用 XDG 桌面门户。
     /// 门户不可用时由 `App::pick_failed` 说明原因。
     pub(in crate::app) fn pick(&mut self, kind: Pick) {
+        if self.is_embedded()
+            && let Some(action) = match kind {
+                Pick::AddFolder => Some(t!("cmd-add-folder")),
+                Pick::OpenProject => Some(t!("cmd-open-project")),
+                Pick::SaveProject => Some(t!("cmd-save-project-as")),
+                _ => None,
+            }
+        {
+            self.flash(t!("common-action-unavailable", action = action));
+            return;
+        }
         let Some(proxy) = self.link.proxy.clone() else {
             return;
         };
@@ -250,6 +261,17 @@ impl App {
         };
 
         let mode = kind.mode();
+        #[cfg(feature = "embedded")]
+        if let Some(host) = &mut self.host {
+            use crate::app::embedded::FilePanel;
+            let panel = match mode {
+                PickMode::OpenFile => FilePanel::File,
+                PickMode::OpenFolder => FilePanel::Folder,
+                PickMode::SaveFile => FilePanel::Save(name),
+            };
+            host.pick(kind, panel);
+            return;
+        }
         let filter = kind.filter();
 
         #[cfg(target_os = "macos")]

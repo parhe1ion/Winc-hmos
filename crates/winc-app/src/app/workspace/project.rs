@@ -179,6 +179,9 @@ impl App {
         &mut self,
         path: &Path,
     ) -> Option<(PathBuf, Option<ProjectFolders>)> {
+        if self.is_embedded() {
+            return (self.editor.root() == Some(path)).then(|| (path.to_owned(), None));
+        }
         let target = winc_editor::given_path(path);
         if !self.opens_project(&target) {
             return Some((target, None));

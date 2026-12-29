@@ -25,6 +25,8 @@ pub use change::{
 pub use dir::{Entry, ReadDir, read_dir};
 pub use open::{Handle, Opened, open};
 pub(crate) use save::save_local;
+#[cfg(target_env = "ohos")]
+pub use save::set_document_backup_dir;
 pub use save::{
     BeforeReplace, SaveError, SaveOptions, StagedSave, link_target, save, save_resolved,
 };

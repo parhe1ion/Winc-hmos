@@ -3,6 +3,26 @@
 
 use super::*;
 
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_proxy_preserves_order_and_returns_undelivered_events() {
+    let (proxy, receiver) = WindowProxy::embedded();
+    let worker = proxy.clone();
+    std::thread::spawn(move || {
+        worker.send_event(UserEvent::Lsp(7)).unwrap();
+        worker.active().send_event(UserEvent::Indexed).unwrap();
+    })
+    .join()
+    .unwrap();
+    assert!(matches!(receiver.try_recv(), Ok(UserEvent::Lsp(7))));
+    assert!(matches!(receiver.try_recv(), Ok(UserEvent::Indexed)));
+    drop(receiver);
+    assert!(matches!(
+        proxy.send_event(UserEvent::Lsp(8)),
+        Err(EventLoopClosed(UserEvent::Lsp(8)))
+    ));
+}
+
 impl Winc {
     /// 加入一个窗口，返回分到的编号（测试没有事件循环，用不到代理）。
     pub(crate) fn add_detached(&mut self, app: App) -> WindowKey {

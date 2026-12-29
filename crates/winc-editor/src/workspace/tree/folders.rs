@@ -167,6 +167,9 @@ impl Workspace {
     /// 目录 `path` 是否可以加为附加的文件夹：是可读的目录，不与已有的文件夹重叠，并与根目录在
     /// 同一个系统上。
     pub fn can_add_folder(&self, path: &Path) -> bool {
+        if self.project_rules().is_some() {
+            return false;
+        }
         let Ok((path, real)) = folder_path(path) else {
             return false;
         };
@@ -184,6 +187,9 @@ impl Workspace {
     /// 或与根目录不在同一个系统（本机、同一个连接）时返回 `InvalidInput`。远端目录在界面线程上
     /// 无法读取（`WouldBlock`），先加入，内容在后台读取。
     pub fn add_folder(&mut self, path: &Path) -> io::Result<PathBuf> {
+        if self.project_rules().is_some() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let (path, real) = folder_path(path)?;
         if let Err(e) = list_dir(&path)
             && e.kind() != io::ErrorKind::WouldBlock

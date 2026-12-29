@@ -9,7 +9,12 @@
     ],
     "deliveryWithInstall": true,
     "requestPermissions": [
-      { "name": "ohos.permission.FILE_ACCESS_PERSIST" }
+      { "name": "ohos.permission.FILE_ACCESS_PERSIST" },
+      {
+        "name": "ohos.permission.READ_PASTEBOARD",
+        "reason": "$string:paste_reason",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      }
     ],
     "installationFree": false,
     "pages": "$profile:main_pages",

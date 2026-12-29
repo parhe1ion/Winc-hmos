@@ -4,7 +4,7 @@ use super::*;
 use winc_pty::width::{char_width, is_emoji_tail};
 
 use crate::view::editor::ligature_at;
-use winc_grid::shaped::{self, SHAPED_RUN};
+use crate::view::shaped::{self, SHAPED_RUN};
 
 /// 一段文字绘制用的颜色（见 [`Colors::style`]）。
 #[derive(Debug, Clone, Copy, PartialEq)]

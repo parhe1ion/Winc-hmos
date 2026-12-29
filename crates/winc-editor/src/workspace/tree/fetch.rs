@@ -14,6 +14,7 @@ use super::*;
 #[derive(Debug)]
 pub struct DirFetch {
     root: PathBuf,
+    access: Access,
     /// 先读的目录；读到的子目录中已展开的（`expanded`）继续读，它们随后也要显示。
     dirs: Vec<PathBuf>,
     expanded: HashSet<PathBuf>,
@@ -39,6 +40,7 @@ enum Recursive {
 #[derive(Debug)]
 pub struct DirFetched {
     root: PathBuf,
+    access: Access,
     /// 读到的各目录的内容；读不出来的不在其中。
     listed: Vec<(PathBuf, Vec<DirEntry>)>,
     /// 递归展开时要展开的各级目录，见 [`Workspace::expand_dirs`]。
@@ -66,20 +68,41 @@ impl DirFetch {
         let listing = self.listing;
         let mut fetched = DirFetched {
             root: self.root,
+            access: self.access,
             listed: Vec::new(),
             expand: Vec::new(),
             limited: false,
             listing,
         };
         let mut queue = self.dirs;
+        let access = &fetched.access;
+        let Ok(rules) = access.rules() else {
+            return fetched;
+        };
         match self.recursive {
             Some(Recursive::Folder(dirs, entries)) => {
-                (fetched.expand, fetched.limited) = descend(&queue[0], dirs, entries);
+                let dir = &queue[0];
+                (fetched.expand, fetched.limited) = match &rules {
+                    Some(rules) if access.permits(dir) => {
+                        winc_search::descend_project(dir, rules, self.hide_hidden, dirs, entries)
+                    }
+                    Some(_) => return fetched,
+                    None => descend(dir, dirs, entries),
+                };
                 // 目录本身被忽略时仍读取这一层。
                 queue.extend(fetched.expand.iter().cloned());
             }
             Some(Recursive::Workspace) => {
-                (fetched.expand, fetched.limited) = descend_workspace(&queue, self.hide_hidden);
+                (fetched.expand, fetched.limited) = match &rules {
+                    Some(rules) => winc_search::descend_project(
+                        &fetched.root,
+                        rules,
+                        self.hide_hidden,
+                        EXPAND_DIRS,
+                        EXPAND_ENTRIES,
+                    ),
+                    None => descend_workspace(&queue, self.hide_hidden),
+                };
                 queue.clone_from(&fetched.expand);
             }
             None => {}
@@ -93,12 +116,10 @@ impl DirFetch {
             let round: Vec<PathBuf> = (queue.drain(..))
                 .filter(|dir| seen.insert(dir.clone()))
                 .collect();
+            let read_dir = |dir: &Path| access.read(dir, listing);
             let read = match remote {
-                true => read_together(&round, &|dir| list_dir_with(dir, listing)),
-                false => round
-                    .iter()
-                    .map(|dir| list_dir_with(dir, listing))
-                    .collect(),
+                true => read_together(&round, &read_dir),
+                false => round.iter().map(|dir| read_dir(dir)).collect(),
             };
             for (dir, children) in round.into_iter().zip(read) {
                 let Ok(children) = children else {
@@ -196,6 +217,7 @@ impl Workspace {
         }
         Some(DirFetch {
             root: self.root.clone(),
+            access: self.missing.access(),
             dirs: vec![entry.path.clone()],
             expanded: self.expanded.clone(),
             chain: self.compact,
@@ -209,6 +231,7 @@ impl Workspace {
     pub fn fetch_to_expand_all(&self) -> Option<DirFetch> {
         self.filter.is_empty().then(|| DirFetch {
             root: self.root.clone(),
+            access: self.missing.access(),
             dirs: self.folders().map(Path::to_path_buf).collect(),
             expanded: HashSet::new(),
             chain: false,
@@ -234,6 +257,7 @@ impl Workspace {
             .collect();
         (!dirs.is_empty()).then(|| DirFetch {
             root: self.root.clone(),
+            access: self.missing.access(),
             dirs,
             expanded: self.expanded.clone(),
             chain: false,
@@ -248,7 +272,7 @@ impl Workspace {
     /// 已有缓存的目录保留原来的内容：它由文件监视保持最新。读的是另一个工作区（期间换了目录）
     /// 时什么也不做，返回 `None`。
     pub fn adopt(&mut self, fetched: DirFetched) -> Option<Expansion> {
-        if fetched.root != self.root {
+        if fetched.root != self.root || !self.missing.access().same(&fetched.access) {
             return None;
         }
         let stale_order = fetched.listing.order != self.listing.order;

@@ -141,6 +141,14 @@ impl ClipboardTicket {
 }
 
 impl Clipboard {
+    /// 宿主确认写入纯文本后再更新整行标记。失败时保留上一次成功写入的标记。
+    #[cfg(feature = "embedded")]
+    pub(in crate::app) fn host_text_written(&mut self, line: Option<String>) {
+        self.wrote();
+        self.whole_line = line;
+        self.editor_html = None;
+    }
+
     /// 记下一次写入：之前发出的 [`ClipboardTicket`] 随之失效。
     fn wrote(&mut self) -> u64 {
         self.writes.fetch_add(1, Ordering::AcqRel).wrapping_add(1)

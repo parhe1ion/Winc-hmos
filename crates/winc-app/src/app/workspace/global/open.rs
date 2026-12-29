@@ -25,14 +25,21 @@ impl App {
             .filter(|d| !d.terminal && d.title.is_none() && d.edits_text())
     }
 
-    /// 有路径的文档只在内容有改动时附带文本；未命名文档始终按内存中的内容搜索。
+    /// 嵌入模式在已打开的文档内直接搜索，不按历史路径重新打开磁盘文件。
+    /// 普通窗口只在文档有改动或未命名时附带文本。
     pub(in crate::app::workspace) fn open_search_documents<'a>(
+        &self,
         docs: impl IntoIterator<Item = &'a Document>,
     ) -> (Vec<(PathBuf, Option<Rope>)>, Vec<Untitled>) {
         let mut files = Vec::new();
         let mut untitled = Vec::new();
         for doc in docs {
             match &doc.path {
+                Some(path) if self.restricted_workspace() => {
+                    if let Some(rope) = doc.text().rope() {
+                        files.push((path.clone(), Some(rope.clone())));
+                    }
+                }
                 Some(path) => {
                     let rope = doc.is_dirty().then(|| doc.text().rope().cloned());
                     files.push((path.clone(), rope.flatten()));
@@ -74,7 +81,7 @@ impl App {
         if let Some(index) = docs.iter().position(|d| is_result_of(d, path, id)) {
             return Some(index);
         }
-        if id.is_some() || winc_backend::is_remote(path) {
+        if id.is_some() || self.restricted_workspace() || winc_backend::is_remote(path) {
             return None;
         }
         let name = path.file_name()?;
@@ -96,7 +103,7 @@ impl App {
     /// 未保存的修改时用内存中的内容（[`App::dirty_rope`]），否则为 `None`，读磁盘。
     pub(super) fn result_rope(&self, path: &Path) -> Option<Rope> {
         let doc = self.result_document(path)?;
-        (untitled_id(path).is_some() || doc.is_dirty())
+        (self.restricted_workspace() || untitled_id(path).is_some() || doc.is_dirty())
             .then(|| doc.text().rope().cloned())
             .flatten()
     }

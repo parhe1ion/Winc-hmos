@@ -7,6 +7,8 @@ use winit::keyboard::PhysicalKey;
 
 pub(super) mod actions;
 pub(super) mod context_menu;
+#[cfg(feature = "embedded")]
+mod embedded_keys;
 pub(super) mod keyboard;
 pub(super) mod mouse;
 pub(super) mod palette;
@@ -20,6 +22,9 @@ pub(crate) struct InputState {
     pub(super) repeating_key: bool,
     /// 触发菜单命令的物理键。菜单关闭后，长按不能在活动标签上再次执行命令。
     menu_key: Option<PhysicalKey>,
+    /// 宿主按键事件只标识按下和松开，通过尚未松开的键识别长按。
+    #[cfg(feature = "embedded")]
+    embedded_held: std::collections::HashSet<PhysicalKey>,
     /// 当前的触摸接触点与正在识别的触摸手势。
     pub(in crate::app) touch: touch::TouchState,
     /// 两段组合键（如 `⌘K ⌘S`）的第一段，正在等待第二段。

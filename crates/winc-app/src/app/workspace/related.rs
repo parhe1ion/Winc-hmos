@@ -31,12 +31,13 @@ fn base_name(name: &str) -> &str {
 
 /// 返回 `current` 所在目录中，按文件名排序的相关文件里排在 `current` 之后的一个；到末尾
 /// 后回到第一个。没有其他相关文件时返回 `None`。
-fn next_related(current: &Path) -> Option<PathBuf> {
+fn next_related(current: &Path, restricted: bool) -> Option<PathBuf> {
     let name = file_name(current)?;
     let base = base_name(&name);
     let mut related: Vec<(String, PathBuf)> = winc_backend::fs::read_dir(current.parent()?)
         .ok()?
         .filter_map(Result::ok)
+        .filter(|entry| !restricted || entry.kind.is_file())
         .filter_map(|entry| {
             let path = entry.path();
             let name = file_name(&path)?.into_owned();
@@ -74,8 +75,13 @@ impl App {
             result,
         });
         let remote = winc_backend::is_remote(&path);
+        let check = self.tree_path_check();
+        let restricted = self.restricted_workspace();
         let job = move || {
-            let _ = sender.send(next_related(&path));
+            let related = check(&path)
+                .ok()
+                .and_then(|()| next_related(&path, restricted));
+            let _ = sender.send(related);
         };
         // 远端的目录要等待网络，不占线程池中的线程。
         if remote {

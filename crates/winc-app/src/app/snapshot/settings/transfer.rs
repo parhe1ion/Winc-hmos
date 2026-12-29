@@ -11,6 +11,25 @@ fn app_with_config(dir: &Path) -> App {
     app
 }
 
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_settings_remember_the_page_and_save_preferences() {
+    let dir = sample_folder("embedded-settings");
+    let mut app = app_with_config(&dir);
+    app.host = Some(Default::default());
+    app.open_settings_target(crate::winc::SettingsTarget::Page(SettingsPage::Editor));
+    assert!(app.settings.open);
+    app.settings_toggle(Setting::WordWrap);
+    app.close_settings();
+    assert!(!app.settings.open);
+    app.open_settings();
+    assert_eq!(app.settings.selected.page(), SettingsPage::Editor);
+    assert!(app.switch_on(Setting::WordWrap));
+    let (config, _) = Config::load_from(&dir.join("config.json"));
+    assert_eq!(config.word_wrap, Some(true));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 导入后立即改用文件中的设置和快捷键，原配置另存为备份；之后在设置页中的修改写在导入的配置上。
 #[test]
 fn imported_settings_replace_the_current_ones() {

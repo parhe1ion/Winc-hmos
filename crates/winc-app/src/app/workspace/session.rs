@@ -52,6 +52,64 @@ pub enum StartAction {
 }
 
 impl App {
+    /// 授权工作区随目录保存排除规则，不使用桌面端按路径登记的规则。
+    pub(super) fn authorized_rules(&self) -> Option<&winc_editor::Rules> {
+        self.editor.workspace.as_ref()?.project_rules()
+    }
+
+    /// 即使尚未选目录，宿主窗口也不能按普通桌面路径访问磁盘。
+    pub(super) fn restricted_workspace(&self) -> bool {
+        self.is_embedded() || self.authorized_rules().is_some()
+    }
+
+    /// 文件树任务在实际访问前检查来源和目标。单文件授权不包含其父目录的操作权限。
+    pub(in crate::app) fn tree_path_check(
+        &self,
+    ) -> impl Fn(&Path) -> std::io::Result<()> + Send + Sync + use<> {
+        let restricted = self.restricted_workspace();
+        let check = self
+            .editor
+            .workspace
+            .as_ref()
+            .filter(|ws| ws.project_rules().is_some())
+            .map(winc_editor::Workspace::path_check);
+        move |path| {
+            if !restricted || check.as_ref().is_some_and(|permits| permits(path)) {
+                return Ok(());
+            }
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                winc_i18n::t!("workspace-file-authorization"),
+            ))
+        }
+    }
+
+    /// 打开宿主刚刚核实过系统授权的本机目录。保留现有文档，切换文件树、索引与搜索范围。
+    ///
+    /// # Errors
+    ///
+    /// 目录已失效、路径包含链接或未使用嵌入式窗口时返回错误。
+    #[cfg(feature = "embedded")]
+    pub(in crate::app) fn open_authorized_folder(&mut self, path: &Path) -> std::io::Result<()> {
+        if !self.is_embedded() {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        self.editor
+            .open_authorized_folder(path, self.link.proxy.is_some())?;
+        if self.config.files_exclude.is_some() {
+            self.register_exclude(path);
+        }
+        self.panels.tree.scans = Default::default();
+        self.reset_folder_views();
+        self.apply_compact_folders();
+        self.apply_hidden_files();
+        self.apply_tree_sort_order();
+        self.apply_tree_details();
+        self.show_files();
+        self.index_folder();
+        Ok(())
+    }
+
     /// 打开目录 `path`（「打开」面板、最近列表、拖进窗口）。
     ///
     /// 窗口里已经开着另一个目录时，按 `editor.openFolderInNewWindow` 在新窗口或此窗口打开；
@@ -282,6 +340,13 @@ impl App {
     /// 不处理当前已打开的目录和其他标签，调用方须先完成这些处理。`path` 为项目文件时打开项目。
     /// 目录所在的远端主机没有连接时先在后台连接。
     pub(crate) fn open_folder_now(&mut self, path: &Path) {
+        // 桌面历史记录和项目文件不能授予新目录的访问权。
+        if self.is_embedded() {
+            if self.editor.root() == Some(path) {
+                self.show_files();
+            }
+            return;
+        }
         if let Some((target, folder, virtual_root)) = self.wsl_remote_folder(path) {
             if winc_backend::remote::is_connected(&target) {
                 self.open_folder_now(&virtual_root);
@@ -400,6 +465,9 @@ impl App {
     /// 没有时加入项目文件列出的模块（[`App::add_idea_modules`]），规则同 [`App::open_folder_now`]。
     /// 在读取状态文件之后、建窗口之前调用，这些目录的监视在窗口建好后开始。
     pub(crate) fn restore_launch_group(&mut self) {
+        if self.restricted_workspace() {
+            return;
+        }
         let Some(root) = self.editor.root().map(Path::to_path_buf) else {
             return;
         };
@@ -551,8 +619,13 @@ impl App {
         self.panels.global.selected = None;
         self.panels.global.due = None;
         self.panels.global.rebuild_rows();
-        self.search_dialog.engine.clear();
-        self.search_dialog.due = None;
+        if self.restricted_workspace() {
+            // 对话框可能仍持有上一目录的结果、预览和搜索范围。
+            self.search_dialog = Default::default();
+        } else {
+            self.search_dialog.engine.clear();
+            self.search_dialog.due = None;
+        }
         // Git 面板中的日志属于旧目录，与编辑区的标签一同关闭。
         self.close_panel_logs();
         // 提交视图的滚动位置、选中的文件、收起的目录是旧仓库的。
@@ -575,7 +648,9 @@ impl App {
         if self.editor.documents.is_empty() {
             self.leave_lsp();
         }
-        self.refresh_project_icon();
+        if !self.restricted_workspace() {
+            self.refresh_project_icon();
+        }
     }
 
     /// 路径 `path` 是否位于 `remote.ignoreRecentHosts` 命中的远端主机上。
@@ -1250,6 +1325,84 @@ struct SessionTabs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(feature = "embedded", unix))]
+    #[test]
+    fn embedded_workspace_limits_tree_picker_and_search_to_the_current_folder() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+        use std::time::Duration;
+
+        let temp = tempfile::tempdir().unwrap();
+        let base = winc_config::files::canonicalize(temp.path()).unwrap();
+        let root = base.join("project");
+        let other = base.join("other");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(base.join(".ignore"), "inside.txt\n").unwrap();
+        fs::write(root.join("inside.txt"), "needle inside").unwrap();
+        fs::write(other.join("outside.txt"), "needle outside").unwrap();
+        symlink(&other, root.join("linked")).unwrap();
+
+        let mut app = App::for_test(winc_editor::Editor::default(), Config::default());
+        let (proxy, events) = crate::winc::WindowProxy::embedded();
+        app.link.proxy = Some(proxy);
+        app.host = Some(Default::default());
+        app.open_authorized_folder(&root).unwrap();
+        app.open_file_picker(false);
+        while !app.overlays.picker.index.is_ready()
+            || app.editor.workspace.as_ref().unwrap().rows().is_empty()
+        {
+            app.handle_event(events.recv_timeout(Duration::from_secs(10)).unwrap());
+        }
+        let ws = app.editor.workspace.as_ref().unwrap();
+        assert_eq!(ws.rows().len(), 1);
+        assert_eq!(ws.rows()[0].name, "inside.txt");
+        let linked = root.join("linked/outside.txt");
+        assert!(!app.can_delete_entry(&linked));
+        app.delete_entries(vec![linked], true);
+        while app.file_work_pending() {
+            app.handle_event(events.recv_timeout(Duration::from_secs(10)).unwrap());
+        }
+        assert!(other.join("outside.txt").is_file());
+        assert_eq!(app.overlays.picker.index.len(), 1);
+        app.overlays
+            .picker
+            .input
+            .set_text(other.join("outside.txt").to_str().unwrap());
+        app.picker_refresh();
+        assert!(app.overlays.picker.hits.is_empty());
+        app.close_picker();
+        app.panels.global.query.set_text("needle");
+        app.run_global_search();
+        app.panels.global.engine.wait();
+        assert_eq!(app.panels.global.engine.total(), 1);
+        assert_eq!(app.panels.global.engine.results[0].relative, "inside.txt");
+        app.panels.global.replace.set_text("changed");
+        app.ask_replace_all();
+        assert!(app.overlays.alert.is_none());
+        assert_eq!(app.panels.global.engine.total(), 1);
+        app.editor.open(&root.join("inside.txt"));
+        app.ask_replace_all();
+        assert!(app.overlays.alert.is_some());
+        assert!(app.alert_key(
+            &winit::keyboard::Key::Named(winit::keyboard::NamedKey::Enter),
+            false
+        ));
+        assert!(app.editor.active().unwrap().is_dirty());
+        assert_eq!(
+            fs::read_to_string(root.join("inside.txt")).unwrap(),
+            "needle inside"
+        );
+        app.open_folder_now(&other);
+        assert_eq!(app.editor.root(), Some(root.as_path()));
+        app.open_authorized_folder(&other).unwrap();
+        assert!(app.panels.global.engine.results.is_empty());
+        assert!(app.editor.active().unwrap().is_dirty());
+        assert_eq!(app.editor.root(), Some(other.as_path()));
+        assert_eq!(app.overlays.picker.index.root(), Some(other.as_path()));
+        app.overlays.picker.index.cancel();
+    }
 
     #[test]
     fn adopt_plugin_approvals_copies_file_pages_off_and_ignores_stale_reload() {

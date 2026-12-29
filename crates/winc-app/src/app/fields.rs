@@ -186,8 +186,8 @@ impl App {
             return;
         };
 
-        if self.try_copy_text(text) && cut {
-            self.edit_field(|f| f.delete(Unit::Char, false));
-        }
+        self.copy_or_cut(text, None, false, cut, |app| {
+            app.edit_field(|f| f.delete(Unit::Char, false));
+        });
     }
 }

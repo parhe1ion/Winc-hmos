@@ -48,6 +48,15 @@ impl App {
     /// 本机的目录就地读取项目配置。远端的目录在后台读取整个项目配置并留存，先按上次读到的
     /// 规则登记，读到不同的内容时再次登记（见 [`Self::poll_remote_projects`]）。
     pub(in crate::app) fn register_exclude(&mut self, root: &Path) -> bool {
+        // 单目录授权的规则随工作区传递，不读取其他目录，也不写入进程级登记表。
+        if self.restricted_workspace() {
+            return self
+                .editor
+                .workspace
+                .as_mut()
+                .filter(|ws| ws.root == root)
+                .is_some_and(|ws| ws.refresh_project_rules(self.config.files_exclude.as_deref()));
+        }
         if winc_backend::is_remote(root)
             && !(self.lsp_enabled() && self.take_early_remote_read(root))
         {
@@ -256,7 +265,7 @@ impl App {
         let roots = self.editor.root().map(Path::to_path_buf).into_iter();
         let mut roots = roots.chain(self.extra_folders());
         if let Some(root) = roots.find(|root| project_config_path(root) == path) {
-            if !self.lsp_enabled() {
+            if self.restricted_workspace() || !self.lsp_enabled() {
                 return self.refresh_exclude();
             } else if winc_backend::is_remote(&root) {
                 self.take_early_remote_read(&root);

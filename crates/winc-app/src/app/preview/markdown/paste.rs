@@ -95,9 +95,7 @@ impl App {
     /// 粘贴为纯文本：原样插入剪贴板中的文字，不把网址、表格和网页内容改写为 Markdown 的写法，
     /// 也不把文件、图片写成链接；其余同普通的粘贴（见 `App::paste_text_as`）。
     pub(in crate::app) fn paste_plain(&mut self) {
-        if let Some(text) = self.clipboard_text() {
-            self.paste_text_as(text, false);
-        }
+        self.read_clipboard_text(|app, text| app.paste_text_as(text, false));
     }
 
     /// 返回光标处的粘贴处；不是 Markdown 文档、有多个选区，或光标在代码块、公式、HTML 块、

@@ -3,11 +3,11 @@
 //! 动画参数与编辑区的标签栏相同。放不下时标签栏沿排列方向滚动；切换标签、
 //! 新建或关闭标签时滚到正在看的标签。
 
-use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use super::super::animation::{Clock, EXIT_FADE, MODULE_FADE, Presence, TAB_SLIDE};
 use super::{App, Focus};
+use crate::app::input::keyboard::KeyEvent;
 use crate::field::TextField;
 
 /// 标签栏给标签预留空间时按一个标准标签算的宽度（逻辑像素），不影响标签自身的宽度。

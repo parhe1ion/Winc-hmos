@@ -213,6 +213,13 @@ impl Request {
 
     /// 连接会话总线，发起调用，等待用户选择；错误的含义同 [`choose`]。
     fn run(self) -> Result<Vec<PathBuf>, Option<String>> {
+        // 鸿蒙的文件选择由宿主处理，未接入的面板直接报告限制。
+        if cfg!(target_env = "ohos") {
+            return Err(Some(winc_i18n::t!(
+                "common-action-unavailable",
+                action = self.title
+            )));
+        }
         // 连不上会话总线：没有桌面会话，也就没有门户。
         let connection = Connection::session().map_err(|_| None)?;
         match self.ask(&connection) {

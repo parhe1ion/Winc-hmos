@@ -11,6 +11,10 @@ impl App {
         let (lsp, debug) = (self.lsp_enabled(), self.debug_enabled());
         let watch = self.workspace_watch_enabled();
         let old = std::mem::replace(&mut self.config, config);
+        #[cfg(feature = "embedded")]
+        if self.is_embedded() {
+            Self::limit_embedded_services(&mut self.config);
+        }
         if old.markdown_default_view != self.config.markdown_default_view {
             self.apply_preview_state();
         }

@@ -8,13 +8,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use winc_config::Json;
 use winc_config::plugin::{self, ContextVariable, Input, InputType};
 use winc_i18n::t;
-use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use super::contributions::PluginCommand;
 use super::interface::{OwnedPluginTarget, PluginTarget};
 use super::*;
 use crate::app::input::context_menu::{MenuTarget, menu_below};
+use crate::app::input::keyboard::KeyEvent;
 use crate::app::workspace::files::{Pick, PickField};
 use winc_layout::{PluginInputExtras, PluginInputLayout, PluginInputPart};
 

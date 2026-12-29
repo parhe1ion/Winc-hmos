@@ -31,6 +31,8 @@ pub struct SaveJob {
     private: bool,
     /// 远端的文件已被删除时不重新创建。
     keep_deleted: bool,
+    /// 文件选择器授予的本机目标在发起保存时的版本，内层为空表示只能新建。
+    local_version: Option<Option<Metadata>>,
 }
 
 /// 发起保存时的内容。
@@ -123,6 +125,9 @@ impl SaveJob {
     /// 写出并改名替换原文件（在后台线程上调用）。大文件随后打开写好的文件并建好行索引，耗时
     /// 和文件大小成正比。
     pub fn run(self) -> Saved {
+        if let Some(expected) = self.local_version {
+            return self.run_checked(expected);
+        }
         let found =
             winc_backend::is_remote(&self.target).then(|| winc_backend::fs::metadata(&self.target));
         let expected = match &found {
@@ -161,7 +166,7 @@ impl SaveJob {
     /// 按用户选择文件时的磁盘版本写入。创建新文件时传入 `None`，目标已存在则拒绝覆盖。
     ///
     /// 本机普通文件也在后台完成编码和写入。目标在选择后发生变化时保留编辑内容，由调用方提示另存。
-    pub fn run_checked(self, expected: Option<Metadata>) -> Saved {
+    fn run_checked(self, expected: Option<Metadata>) -> Saved {
         let result = self.write(Some(&expected)).map_err(|error| {
             if error.kind() == io::ErrorKind::AlreadyExists {
                 io::Error::other(t!("editor-original-changed"))
@@ -253,16 +258,42 @@ impl Document {
             }
             return Ok(None);
         }
-        self.begin_save_to(path.clone()).map(Some)
+        self.begin_save_to(path.clone(), None).map(Some)
     }
 
-    /// 为指定路径创建后台保存任务，不提前改变文档路径。另存时由调用方先确认目标允许写入，
-    /// 再依次调用 [`SaveJob::run_checked`] 和 [`Self::finish_save_as`]。
+    /// 为宿主授权的本机文件创建保存任务。核对原文件身份，并在提交写入时再次检查文件版本。
+    /// 另存时依次调用 [`SaveJob::run`] 和 [`Self::finish_save_as`]。
     ///
     /// # Errors
     ///
     /// 只读文档、原文件已变化的大文件或无法复制文件句柄时返回错误。
-    pub fn begin_save_to(&mut self, path: PathBuf) -> io::Result<SaveJob> {
+    pub fn begin_checked_save(&mut self, path: PathBuf) -> io::Result<SaveJob> {
+        let same = self.path.as_deref() == Some(&path);
+        let found = match winc_backend::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() && winc_config::files::canonicalize(&path)? == path => {
+                Some(meta)
+            }
+            Ok(_) => return Err(io::ErrorKind::PermissionDenied.into()),
+            Err(error) if !same && error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        if same && let Some(meta) = found {
+            let replaced = self
+                .file_source()
+                .and_then(|(_, id)| id)
+                .is_some_and(|original| meta.unix.map(|now| (now.dev, now.ino)) != Some(original));
+            if replaced || self.in_conflict() || self.disk_stamp() != (meta.modified, meta.len) {
+                return Err(io::Error::other(t!("editor-original-changed")));
+            }
+        }
+        self.begin_save_to(path, Some(found))
+    }
+
+    fn begin_save_to(
+        &mut self,
+        path: PathBuf,
+        local_version: Option<Option<Metadata>>,
+    ) -> io::Result<SaveJob> {
         if let Some(reason) = self.unwritable_reason() {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
         }
@@ -281,7 +312,12 @@ impl Document {
             },
         };
         Ok(SaveJob {
-            target: winc_config::files::canonicalize(&path).unwrap_or_else(|_| path.clone()),
+            target: if local_version.is_some() {
+                path.clone()
+            } else {
+                winc_config::files::canonicalize(&path).unwrap_or_else(|_| path.clone())
+            },
+            local_version,
             path,
             text,
             known: (self.disk_mtime, self.disk_len),

@@ -11,6 +11,7 @@ use crate::background::{REMOTE_TOGETHER, together};
 #[derive(Debug)]
 pub struct DirScan {
     root: PathBuf,
+    access: Access,
     dirs: Vec<PathBuf>,
     expanded: Vec<PathBuf>,
     listing: Listing,
@@ -20,6 +21,7 @@ pub struct DirScan {
 #[derive(Debug)]
 pub struct DirListing {
     root: PathBuf,
+    access: Access,
     /// 各目录读取的结果，顺序同 [`DirScan::dirs`]。
     dirs: Vec<(PathBuf, Read)>,
     /// 已展开、但已经不是目录的路径。
@@ -53,7 +55,7 @@ impl DirScan {
     /// 由 [`Workspace::apply_scan`] 记下，留待后台重读。
     pub fn run(self) -> DirListing {
         let listing = self.listing;
-        let read = |dir: &Path| match list_dir_with(dir, listing) {
+        let read = |dir: &Path| match self.access.read(dir, listing) {
             Ok(fresh) => Read::Listed(fresh),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => Read::Blocked,
             Err(error) if winc_backend::fs::is_absent(&error) => Read::Absent,
@@ -61,7 +63,8 @@ impl DirScan {
         };
         // 无法确定的（连接中断、不能等待）不算：只有确实不是目录或已不存在的才收起。各个展开的
         // 目录的文件信息一次取回，远端的目录只需一次往返。
-        let expanded = self.expanded;
+        let mut expanded = self.expanded;
+        expanded.retain(|path| self.access.permits(path));
         let gone = || {
             let found = winc_backend::fs::metadata_many(&expanded);
             (expanded.iter().zip(found))
@@ -85,6 +88,7 @@ impl DirScan {
             dirs: self.dirs.into_iter().zip(read).collect(),
             gone,
             root: self.root,
+            access: self.access,
             listing,
         }
     }
@@ -139,6 +143,7 @@ impl Workspace {
         dirs.sort();
         DirScan {
             root: self.root.clone(),
+            access: self.missing.access(),
             dirs,
             expanded: self.expanded.iter().cloned().collect(),
             listing: self.listing,
@@ -157,6 +162,7 @@ impl Workspace {
         dirs.sort();
         DirScan {
             root: self.root.clone(),
+            access: self.missing.access(),
             dirs,
             expanded: self.expanded.iter().cloned().collect(),
             listing: self.listing,
@@ -176,6 +182,7 @@ impl Workspace {
         self.missing.requested.extend(dirs.iter().cloned());
         Some(DirScan {
             root: self.root.clone(),
+            access: self.missing.access(),
             dirs,
             expanded: self.expanded.iter().cloned().collect(),
             listing: self.listing,
@@ -187,7 +194,7 @@ impl Workspace {
     /// 目录内容确实变化时才重新拍平，这时同时收起已经不是目录的展开项。选中项保持不变。读的是
     /// 另一个工作区（期间换了目录）时什么也不做。
     pub fn apply_scan(&mut self, listing: DirListing) -> bool {
-        if listing.root != self.root {
+        if listing.root != self.root || !self.missing.access().same(&listing.access) {
             return false;
         }
         let mut changed = false;

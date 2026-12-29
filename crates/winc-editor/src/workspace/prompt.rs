@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use ropey::Rope;
-use winc_search::{Filter, Probe, Scope};
+use winc_search::{Filter, Probe, Rules, Scope};
 
 use super::listing::probe_remote;
 
@@ -41,12 +41,17 @@ pub fn prompt_folder_paths(dir: &Path, limit: usize) -> io::Result<Vec<PathBuf>>
             .map(|name| winc_backend::join(dir, &name))
             .collect());
     }
+    local_paths(dir, limit, None)
+}
+
+fn local_paths(dir: &Path, limit: usize, project: Option<&Rules>) -> io::Result<Vec<PathBuf>> {
+    let stop = AtomicBool::new(false);
     let scope = Scope::Tree {
         dirs: vec![dir.to_path_buf()],
         filter: Filter::new(dir, "", "").map_err(io::Error::other)?,
         ignored: false,
     };
-    Ok(scope.paths(&stop).take(limit).collect())
+    Ok(scope.paths_with_rules(&stop, project).take(limit).collect())
 }
 
 /// 要整理进提示词的一个文件。
@@ -73,20 +78,40 @@ pub struct Prompt {
 ///
 /// 读取磁盘上的文件，耗时与文件的个数和大小成正比，应在后台线程调用；远端的文件还要等待连接。
 pub fn prompt(files: Vec<PromptFile>) -> Prompt {
-    let mut out = Prompt::default();
-    for file in files {
-        let room = MAX_PROMPT_BYTES - out.text.len();
-        let text = match file.unsaved {
-            Some(rope) => (rope.len_bytes() <= room).then(|| rope.to_string()),
-            None => read_text(&file.path, room),
-        };
-        let block = text.map(|text| file_block(&file.name, language(&file.path), &text));
-        match block {
-            Some(block) if block.len() <= room => out.text.push_str(&block),
-            _ => out.skipped += 1,
-        }
+    Prompt::collect_checked(files, |_| true)
+}
+
+impl Prompt {
+    /// 在已授权的本机目录中按项目的搜索规则列出文件。
+    ///
+    /// # Errors
+    ///
+    /// 无法建立过滤器时返回错误。
+    pub fn project_paths(dir: &Path, limit: usize, rules: &Rules) -> io::Result<Vec<PathBuf>> {
+        local_paths(dir, limit, Some(rules))
     }
-    out
+
+    /// 整理选中文件，读取每个文件前再次核实授权。
+    pub fn collect_checked(files: Vec<PromptFile>, permits: impl Fn(&Path) -> bool) -> Self {
+        let mut out = Self::default();
+        for file in files {
+            if !permits(&file.path) {
+                out.skipped += 1;
+                continue;
+            }
+            let room = MAX_PROMPT_BYTES - out.text.len();
+            let text = match file.unsaved {
+                Some(rope) => (rope.len_bytes() <= room).then(|| rope.to_string()),
+                None => read_text(&file.path, room),
+            };
+            let block = text.map(|text| file_block(&file.name, language(&file.path), &text));
+            match block {
+                Some(block) if block.len() <= room => out.text.push_str(&block),
+                _ => out.skipped += 1,
+            }
+        }
+        out
+    }
 }
 
 /// 读取文本文件 `path` 并解码；不是普通文件（跟随符号链接）、超过 `limit` 字节、是二进制文件或

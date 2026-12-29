@@ -1086,7 +1086,7 @@ impl Document {
     /// 设置文档对应的路径 `path`，按新文件名重新识别语言，并从磁盘读取适用的 `.editorconfig`。
     /// 界面线程上不能读远端的配置，沿用原有的。
     pub(super) fn set_path(&mut self, path: PathBuf) {
-        if let Some(config) = editorconfig::lookup_ready(&path) {
+        if let Some(config) = self.config_scope.lookup_ready(&path) {
             self.editorconfig = config;
         }
         self.set_file_path(path);
@@ -1123,7 +1123,7 @@ impl Document {
     /// 调用）：图片、xlsx 工作簿、docx 和 PDF 只读修改时间（解码、读取另由界面交给后台），其余按
     /// 文本读；同时读适用的 `.editorconfig`。
     pub fn read_any(path: &Path) -> Opened {
-        Self::read(path, false, None, None)
+        Self::read(path, false, None, None, &editorconfig::Scope::Desktop)
     }
 
     /// 按上次写入时的编码重新读取，避免自动识别改变转义或无 BOM 文件的含义。
@@ -1160,6 +1160,7 @@ impl Document {
         as_text: bool,
         encoding: Option<Encoding>,
         progress: Option<&ReadProgress>,
+        config_scope: &editorconfig::Scope,
     ) -> Opened {
         let mtime = || {
             winc_backend::fs::metadata(path)
@@ -1177,7 +1178,7 @@ impl Document {
         };
         // 远端的文件：内容和 `.editorconfig` 各要一次往返，互不依赖，同时进行。
         let remote = winc_backend::is_remote(path);
-        let lookup = || editorconfig::lookup(path);
+        let lookup = || config_scope.lookup(path);
         let (config, content) = crate::background::both(remote, lookup, content);
         Opened { config, content }
     }

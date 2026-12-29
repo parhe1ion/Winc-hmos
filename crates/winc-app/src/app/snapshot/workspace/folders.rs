@@ -2,6 +2,34 @@
 
 use super::*;
 
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_folder_menu_keeps_the_authorized_root() {
+    let dir = sample_folder("embedded-folder-menu");
+    let mut app = blank_app(false);
+    App::limit_embedded_services(&mut app.config);
+    app.host = Some(Default::default());
+    app.open_authorized_folder(&dir).unwrap();
+    assert!(app.folder_items(None).is_empty());
+    app.open_context_menu(MenuTarget::Project, (0.0, 0.0));
+    assert_eq!(
+        menu_commands(&app),
+        [
+            (MenuCommand::OpenFolder, true),
+            (MenuCommand::CloseFolder, true)
+        ]
+    );
+    app.overlays.context_menu = None;
+    app.ask_add_folder();
+    let message = winc_i18n::t!(
+        "common-action-unavailable",
+        action = winc_i18n::t!("cmd-add-folder")
+    );
+    assert_eq!(app.status.message, Some(message));
+    assert_eq!(app.editor.root(), Some(dir.as_path()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// 回归：不带参数启动时恢复上次打开的目录，现场中附加的目录同样加回来；退出时记下的现场仍有这些
 /// 目录，不会在下一次启动后丢失。
 #[test]

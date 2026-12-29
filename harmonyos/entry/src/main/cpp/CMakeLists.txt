@@ -8,9 +8,13 @@ get_filename_component(WINC_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." AB
 find_program(CARGO cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
 set(RUST_TARGET aarch64-unknown-linux-ohos)
 set(RUST_LIB "${WINC_ROOT}/target/${RUST_TARGET}/release/libwinc_ohos.a")
-# Cargo 跟踪共享 crate 和 include_str! 引用的示例文件。
+# 调试 HAP 用优化的渲染器，关闭跨 crate 链接时优化以加快增量构建。
+set(WINC_CARGO_ENV)
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    list(APPEND WINC_CARGO_ENV CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=12)
+endif()
 add_custom_target(winc_ohos
-    COMMAND "${CARGO}" build --locked --release -p winc-ohos --target ${RUST_TARGET} --target-dir "${WINC_ROOT}/target"
+    COMMAND "${CMAKE_COMMAND}" -E env ${WINC_CARGO_ENV} "${CARGO}" build --locked --release -p winc-ohos --target ${RUST_TARGET} --target-dir "${WINC_ROOT}/target"
     WORKING_DIRECTORY "${WINC_ROOT}"
     BYPRODUCTS "${RUST_LIB}"
     VERBATIM)

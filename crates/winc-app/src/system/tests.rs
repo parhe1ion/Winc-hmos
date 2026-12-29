@@ -3,6 +3,23 @@
 use super::*;
 
 #[test]
+fn desktop_launchers_reject_local_paths_on_harmonyos() {
+    let local = Path::new(".");
+    for result in [
+        open_with_default_app(local),
+        open_in_browser(local),
+        reveal_in_file_manager(local),
+        open_terminal(local, None),
+    ] {
+        if cfg!(target_env = "ohos") {
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Unsupported);
+        } else {
+            result.unwrap();
+        }
+    }
+}
+
+#[test]
 fn files_on_a_remote_host_are_not_handed_to_local_programs() {
     let target = winc_backend::Target::new("devbox").unwrap();
     let file = winc_backend::virtual_path(&target, b"/home/alice/notes.md");

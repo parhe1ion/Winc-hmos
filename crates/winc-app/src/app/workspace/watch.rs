@@ -227,6 +227,11 @@ impl App {
     ///
     /// 没有事件循环（测试中）时不监视，测试直接把变化传给 [`App::apply_changes`]。
     pub(in crate::app) fn watch_folder(&mut self) {
+        // 桌面递归监视器会遍历链接，授权工作区只使用受限的项目索引。
+        if self.restricted_workspace() {
+            self.index_folder();
+            return;
+        }
         if self.plugins_wanted() {
             if self.plugins.is_none() {
                 self.plugins_config_changed();
@@ -282,6 +287,9 @@ impl App {
     ///
     /// 启动失败时没有监视，变化由 `check_disk` 在窗口重新获得焦点时检查。
     fn start_watcher(&mut self, folder: PathBuf, shallow: bool) {
+        if self.restricted_workspace() {
+            return;
+        }
         let Some(proxy) = self.link.proxy.clone() else {
             return;
         };

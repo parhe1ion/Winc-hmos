@@ -392,6 +392,15 @@ impl App {
         opened: Option<winc_editor::Opened>,
         origin: Option<OpenOrigin>,
     ) {
+        #[cfg(feature = "embedded")]
+        if self
+            .host
+            .as_ref()
+            .is_some_and(|host| !host.permits(path, new))
+        {
+            self.notify(NoticeKind::Error, t!("workspace-file-authorization"));
+            return;
+        }
         if self.is_folder(path) {
             self.open_folder(path);
             return;
@@ -889,7 +898,11 @@ impl App {
                 return;
             };
             let from = path.clone();
-            let rename = move || winc_editor::rename_at(&root, &from, &name);
+            let check = self.tree_path_check();
+            let rename = move || {
+                check(&from)?;
+                winc_editor::rename_at(&root, &from, &name)
+            };
             self.file_work(&path.clone(), rename, move |app, renamed| {
                 match renamed {
                     Ok(target) => app.renamed_on_disk(&path, &target),
@@ -917,7 +930,7 @@ impl App {
     /// 文件标签页内联重命名输入框中的按键处理。
     pub(in crate::app) fn on_key_tab_rename(
         &mut self,
-        event: &winit::event::KeyEvent,
+        event: &crate::app::input::keyboard::KeyEvent,
         base: &str,
         cmd: bool,
     ) {

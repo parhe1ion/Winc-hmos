@@ -213,6 +213,10 @@ impl App {
     /// 拖动选择期间不写入，松开后写入一次。取消选区、窗口失去焦点时 PRIMARY 选区保持不变，与
     /// X11 的约定一致。取消后再次选中同一范围时重新写入：其间 PRIMARY 选区可能已属于其他程序。
     pub(in crate::app) fn share_primary_selection(&mut self) {
+        // 嵌入窗口由宿主管理剪贴板，无需为 X11 的 PRIMARY 选区复制整段文本。
+        if self.is_embedded() {
+            return;
+        }
         let picked = self.picked_selection();
         if picked == Picked::Nothing {
             if self.primary_source_cleared() {

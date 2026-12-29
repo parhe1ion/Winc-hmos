@@ -635,7 +635,10 @@ impl App {
         let (path, goto) = goto::split_typed(self.overlays.picker.input.text());
         let path = path.to_owned();
         self.overlays.picker.goto = goto;
+        let restricted = self.restricted_workspace();
         let typed = match self.editor.root() {
+            // 授权工作区只匹配本次索引中的文件，避免探测用户输入的外部路径。
+            _ if restricted => None,
             Some(root) if winc_backend::is_remote(root) => remote_typed_path(root, &path),
             _ => typed_path(&path, home_dir().as_deref()),
         };
@@ -680,7 +683,7 @@ impl App {
             .map(PathBuf::as_path)
             .filter(|path| match index.indexed(path) {
                 Some(true) => true,
-                Some(false) => self.may_be_file(path),
+                Some(false) => !restricted && self.may_be_file(path),
                 None => false,
             })
             .collect();
@@ -780,12 +783,12 @@ impl App {
             self.picker_invalidate();
         }
 
-        if !self
-            .overlays
-            .picker
-            .index
-            .covers(&root, &self.extra_folders())
-        {
+        let index = &self.overlays.picker.index;
+        let covered = match self.authorized_rules() {
+            Some(rules) => index.covers_project(&root, rules),
+            None => index.covers(&root, &self.extra_folders()),
+        };
+        if !covered {
             self.overlays.picker.index.cancel();
             self.build_index(&root);
         }
@@ -967,6 +970,15 @@ impl App {
 
         match (path, goto) {
             (Some(path), goto) => {
+                if self
+                    .editor
+                    .workspace
+                    .as_ref()
+                    .is_some_and(|ws| !ws.permits_path(&path))
+                {
+                    self.picker_invalidate();
+                    return;
+                }
                 self.close_picker();
                 self.editor.choose_spelling(&path);
                 if let Some(goto) = goto {
@@ -1029,7 +1041,24 @@ impl App {
     ///
     /// 已有旧表时保留旧表，新表建好之前面板仍可使用，不会变空。测试中没有事件循环，同步建立。
     fn build_index(&mut self, root: &Path) {
-        if !self.workspace_watch_enabled() {
+        if let Some(rules) = self.authorized_rules() {
+            if self.editor.root() != Some(root) {
+                return;
+            }
+            if self.overlays.picker.index.covers_project(root, rules) {
+                self.overlays.picker.index.refresh();
+            } else {
+                let proxy = self.link.proxy.clone();
+                self.overlays.picker.index =
+                    FileIndex::spawn_project(root, rules.clone(), move || {
+                        if let Some(proxy) = &proxy {
+                            let _ = proxy.send_event(UserEvent::Indexed);
+                        }
+                    });
+            }
+            return;
+        }
+        if self.is_embedded() || !self.workspace_watch_enabled() {
             return;
         }
         let extra = self.extra_folders();

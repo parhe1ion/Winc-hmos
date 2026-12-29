@@ -27,6 +27,8 @@ mod instance;
 mod large_alloc;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(feature = "embedded")]
+pub mod ohos;
 mod plugin_page;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod portal;

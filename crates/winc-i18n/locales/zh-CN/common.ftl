@@ -19,6 +19,33 @@ common-key-enter = { $platform ->
 }
 common-close = 关闭
 common-close-dialog-first = 请先关闭当前对话框
+common-action-unavailable = 当前平台暂不支持「{ $action }」
+
+## 鸿蒙文档保存与恢复
+
+ohos-recovered-edited = 恢复的新内容 · { $name }
+ohos-recovered-original = 恢复的原文 · { $name }
+ohos-recovered-notice = 上次保存的副本已恢复为草稿，请核对后另存为。
+ohos-recovery-incomplete = 部分副本未能确认完整性，已保留在应用私有目录。
+ohos-no-private-dir = 无法访问 Winc 私有目录
+ohos-draft-lock = 其他窗口正在使用草稿目录
+ohos-draft-interrupted = 草稿任务中断
+ohos-folder-expired = 目录授权已失效，请重新选择
+ohos-some-expired = 部分文件或目录授权已失效，请重新选择
+ohos-draft-unreadable = 有一份草稿无法读取，已保留原始备份
+ohos-draft-changed = 草稿对应的文件已在外部修改，请另存为
+ohos-draft-blocked = 无法安全写入草稿，请检查应用存储空间
+ohos-workspace-write = 保存工作区失败，{ $error }
+ohos-preedit-outside = 预编辑范围超出当前组词区域
+ohos-choose-local = 请选择本机文档或目录
+ohos-choose-picker = 请通过系统文件选择器授权本机文件
+ohos-invalid-path = 文件路径无效
+ohos-choose-no-links = 请选择不含符号链接的目录
+ohos-file-access = 文件授权不可用，{ $error }
+ohos-choose-regular = 请选择已授权的普通文件或目录
+ohos-picker-closed = 文件选择请求已结束
+ohos-save-first = 请先保存或关闭有修改的文件，等待文件操作结束
+ohos-bad-event = 无法识别窗口事件
 
 ## 移到废纸篓
 

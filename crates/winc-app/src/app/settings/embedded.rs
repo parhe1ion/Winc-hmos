@@ -1,0 +1,123 @@
+//! 嵌入窗口使用宿主提供的系统服务。暂未接入的模块在首次启动和重新读取配置时保持关闭。
+
+use super::*;
+
+impl App {
+    /// 在启动模块或比较配置差异之前应用宿主限制，保留编辑和内置格式化选项。
+    pub(crate) fn limit_embedded_services(config: &mut Config) {
+        // 内嵌窗口从系统选择器打开文件，初次启动采用有独立打开文件快捷键的方案。
+        config.keymap.get_or_insert_with(|| "vscode".to_owned());
+        config.terminal_enabled = Some(false);
+        config.git_enabled = Some(false);
+        config.remote_enabled = Some(false);
+        config.lsp_enabled = Some(false);
+        config.plugins_enabled = Some(false);
+        config.debug_enabled = Some(false);
+        config.telemetry_enabled = Some(false);
+        config.update_auto_check = Some(false);
+        config.open_files_in_new_window = Some(false);
+        config.markdown_remote_images = Some(false);
+    }
+
+    /// 开关还会直接启动服务，须在修改配置前检查。独立桌面窗口继续使用完整设置。
+    pub(super) fn reject_embedded_setting(&mut self, setting: Setting) -> bool {
+        if !self.is_embedded()
+            || !matches!(
+                setting,
+                Setting::TerminalModule
+                    | Setting::GitModule
+                    | Setting::RemoteModule
+                    | Setting::LspEnabled
+                    | Setting::PluginsModule
+                    | Setting::DebugEnabled
+                    | Setting::Telemetry
+                    | Setting::CheckUpdates
+                    | Setting::OpenFilesInNewWindow
+                    | Setting::RemoteImages
+            )
+        {
+            return false;
+        }
+        let message = t!("common-action-unavailable", action = setting.label());
+        self.show_settings_error(&message);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn embedded_app() -> App {
+        let mut config = Config::default();
+        App::limit_embedded_services(&mut config);
+        let mut app = App::for_test(Editor::default(), config);
+        app.host = Some(Default::default());
+        app
+    }
+
+    #[test]
+    fn default_shortcuts_do_not_replace_a_user_preset() {
+        let mut config = Config::default();
+        App::limit_embedded_services(&mut config);
+        assert_eq!(config.keymap.as_deref(), Some("vscode"));
+        config.keymap = Some("idea".into());
+        App::limit_embedded_services(&mut config);
+        assert_eq!(config.keymap.as_deref(), Some("idea"));
+    }
+
+    #[test]
+    fn new_settings_keep_host_limits_and_local_editor_preferences() {
+        let mut app = embedded_app();
+        app.adopt_config(Config {
+            terminal_enabled: Some(true),
+            git_enabled: Some(true),
+            remote_enabled: Some(true),
+            lsp_enabled: None,
+            plugins_enabled: Some(true),
+            debug_enabled: Some(true),
+            telemetry_enabled: Some(true),
+            update_auto_check: Some(true),
+            open_files_in_new_window: Some(true),
+            markdown_remote_images: Some(true),
+            format_on_save: Some(true),
+            theme: Some(ThemeChoice::Light),
+            ..Config::default()
+        });
+        for setting in [
+            Setting::TerminalModule,
+            Setting::GitModule,
+            Setting::RemoteModule,
+            Setting::PluginsModule,
+            Setting::Telemetry,
+            Setting::CheckUpdates,
+            Setting::OpenFilesInNewWindow,
+            Setting::RemoteImages,
+        ] {
+            assert!(!app.switch_on(setting), "{setting:?}");
+        }
+        assert_eq!(app.tool_mode(Setting::LspEnabled), Some(false));
+        assert_eq!(app.tool_mode(Setting::DebugEnabled), Some(false));
+        assert!(app.switch_on(Setting::FormatOnSave));
+        assert!(!app.palette.dark);
+    }
+
+    #[test]
+    fn terminal_command_does_not_bypass_the_host_limit() {
+        let mut app = embedded_app();
+        app.settings_toggle(Setting::TerminalModule);
+        assert!(!app.terminal_enabled());
+        assert!(app.overlays.alert.is_some());
+    }
+
+    #[test]
+    fn automatic_theme_uses_the_last_host_appearance() {
+        let mut app = embedded_app();
+        app.host.as_mut().unwrap().system_theme = Some(Theme::Light);
+        app.apply_theme(ThemeChoice::Dark);
+        assert!(app.palette.dark);
+        assert_eq!(app.system_theme(), Some(Theme::Light));
+        app.apply_theme(ThemeChoice::Auto);
+        assert!(!app.palette.dark);
+    }
+}

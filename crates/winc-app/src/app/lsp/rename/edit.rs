@@ -159,12 +159,18 @@ impl App {
         if let Some(text) = doc
             .text_range(range.start, range.end)
             .filter(|t| !t.is_empty())
-            && self.try_copy_text(text)
-            && cut
-            && !committed
-            && !selection.is_empty()
         {
-            self.run(Command::Insert(String::new()));
+            let delete = cut && !committed && !selection.is_empty();
+            self.copy_or_cut(text, None, false, delete, |app| {
+                if app
+                    .lsp
+                    .rename
+                    .as_ref()
+                    .is_some_and(|state| !state.committed)
+                {
+                    app.run(Command::Insert(String::new()));
+                }
+            });
         }
     }
 

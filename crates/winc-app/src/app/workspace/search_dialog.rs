@@ -585,11 +585,11 @@ impl App {
                     .and_then(|id| self.editor.document(id))
                     .or_else(|| self.active_searchable_document());
                 let id = doc.map(|doc| doc.id);
-                let files = Self::open_search_documents(doc);
+                let files = self.open_search_documents(doc);
                 self.search_dialog.file_doc = id;
                 Some(files)
             }
-            SearchScope::Open => Some(Self::open_search_documents(self.searchable_documents())),
+            SearchScope::Open => Some(self.open_search_documents(self.searchable_documents())),
             SearchScope::Directory | SearchScope::Project => None,
         };
         self.search_dialog.open_digest =
@@ -625,7 +625,19 @@ impl App {
                 .start_in_open(root, &query, files, untitled, wake);
         } else if let Some(root) = root {
             let dirty = self.dirty_ropes();
-            self.search_dialog.engine.start(root, &query, dirty, wake);
+            if let Some(ws) = &self.editor.workspace
+                && !ws.permits_path(root)
+            {
+                self.search_dialog.engine.clear();
+            } else if let Some(rules) = self.authorized_rules().cloned() {
+                self.search_dialog
+                    .engine
+                    .start_project(root, rules, &query, dirty, wake);
+            } else if self.is_embedded() {
+                self.search_dialog.engine.clear();
+            } else {
+                self.search_dialog.engine.start(root, &query, dirty, wake);
+            }
         } else {
             self.search_dialog.engine.clear();
         }

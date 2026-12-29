@@ -1,11 +1,11 @@
 //! 插件页面上的输入框：键盘焦点、按键、改动的合并发送与提交。
 
 use winc_config::Json;
-use winit::event::KeyEvent;
 
 use super::super::pages::{MAX_CODE_TEXT, PageField, controls::InputKind};
 use super::*;
 use crate::app::input::keyboard::EditorKey;
+use crate::app::input::keyboard::KeyEvent;
 
 /// 按当前分支中的数值增减一步，保留尚未输入完整或超出范围的数值。
 fn step_number(field: &mut TextField, kind: InputKind, up: bool) -> bool {

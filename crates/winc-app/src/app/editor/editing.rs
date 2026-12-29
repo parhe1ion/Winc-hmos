@@ -636,6 +636,12 @@ impl App {
         html: Option<String>,
         whole_line: bool,
     ) -> bool {
+        #[cfg(feature = "embedded")]
+        if self.is_embedded() {
+            // 这里只提交请求，依赖写入成功的操作要等待宿主回执。
+            self.write_host_clipboard(text, whole_line, false, |_| {});
+            return false;
+        }
         let written = match html {
             Some(html) => self.clipboard.set_html(html, text, whole_line),
             None => self.clipboard.set_text(text, whole_line),
@@ -645,6 +651,10 @@ impl App {
 
     /// 同时把富文本 `html` 和纯文本回退 `text` 写入剪贴板（用于只读 Markdown 预览复制表格）。
     pub(in crate::app) fn set_clipboard_rich_html(&mut self, text: String, html: String) -> bool {
+        #[cfg(feature = "embedded")]
+        if self.is_embedded() {
+            return self.set_clipboard_code(text, None, false);
+        }
         let written = self.clipboard.set_rich_html(html, text);
         self.finish_clipboard_write(written)
     }
@@ -660,7 +670,42 @@ impl App {
 
     /// 返回剪贴板中的文本；没有时返回 `None`。
     pub(in crate::app) fn clipboard_text(&mut self) -> Option<String> {
+        if self.is_embedded() {
+            return None;
+        }
         self.clipboard.text()
+    }
+
+    /// 复制和剪切共用桌面的取词规则。剪切只在系统确认复制成功后执行删除。
+    pub(in crate::app) fn copy_or_cut(
+        &mut self,
+        text: String,
+        html: Option<String>,
+        whole_line: bool,
+        cut: bool,
+        delete: impl FnOnce(&mut Self) + 'static,
+    ) {
+        #[cfg(feature = "embedded")]
+        if self.is_embedded() {
+            return self.write_host_clipboard(text, whole_line, cut, delete);
+        }
+        if self.set_clipboard_code(text, html, whole_line) && cut {
+            delete(self);
+        }
+    }
+
+    /// 剪贴板中的纯文本就绪后交给发起读取的控件。
+    pub(in crate::app) fn read_clipboard_text(
+        &mut self,
+        apply: impl FnOnce(&mut Self, String) + 'static,
+    ) {
+        #[cfg(feature = "embedded")]
+        if self.is_embedded() {
+            return self.read_host_clipboard(apply);
+        }
+        if let Some(text) = self.clipboard_text() {
+            apply(self, text);
+        }
     }
 
     /// 剪切光标到行尾的文字，光标在行尾时剪切换行符；有选区时剪切选区。剪贴板里放的是主光标处
@@ -688,9 +733,9 @@ impl App {
             return;
         };
         self.set_focus(Focus::Editor);
-        if self.try_copy_text(removed) {
-            self.run(Command::DeleteToLineEnd);
-        }
+        self.copy_or_cut(removed, None, false, true, |app| {
+            app.run(Command::DeleteToLineEnd)
+        });
     }
 
     /// 复制选区（`cut` 为 `true` 时剪切）；没有选区时操作光标所在的整行。
@@ -779,13 +824,13 @@ impl App {
         } else {
             self.build_copy_html(&[range], content.len())
         };
-        if self.set_clipboard_code(content, html, whole_line) && cut {
-            self.run(if whole_line {
+        self.copy_or_cut(content, html, whole_line, cut, move |app| {
+            app.run(if whole_line {
                 Command::DeleteLine
             } else {
                 Command::Delete { word: false }
             });
-        }
+        });
     }
 
     /// 多光标时复制（`cut` 为 `true` 时剪切）：各选区的文字按位置顺序以换行符连接；
@@ -835,17 +880,17 @@ impl App {
         // 整行各自带有行尾换行符，直接相连；选中的文字之间补充换行符。
         let content = parts.join(if whole_line { "" } else { ending });
         let html = self.build_copy_html(&ranges, content.len());
-        if self.set_clipboard_code(content, html, whole_line) && cut {
-            if !whole_line && self.markdown_live() && self.live_delete_selection() {
+        self.copy_or_cut(content, html, whole_line, cut, move |app| {
+            if !whole_line && app.markdown_live() && app.live_delete_selection() {
                 return;
             }
             // 剪切只删除选中的文字：空选区（光标）替换为空串不算修改。
-            self.run(if whole_line {
+            app.run(if whole_line {
                 Command::DeleteLine
             } else {
                 Command::Insert(String::new())
             });
-        }
+        });
     }
 
     /// 粘贴剪贴板内容。
@@ -853,15 +898,13 @@ impl App {
     /// 焦点在输入框时插入文本；在编辑区时粘贴文件、文本或图片，在文件树中粘贴文件或图片
     /// （见 `paste` 模块）。
     pub(in crate::app) fn paste(&mut self) {
-        if self.focus == Focus::PageField && self.paste_page_images() {
+        if self.focus == Focus::PageField && !self.is_embedded() && self.paste_page_images() {
             self.request_redraw();
             return;
         }
         match self.focus {
             focus if focus.is_field() => {
-                if let Some(content) = self.clipboard_text() {
-                    self.insert_field_text(&content);
-                }
+                self.read_clipboard_text(|app, content| app.insert_field_text(&content));
             }
             Focus::Editor => self.paste_into_editor(),
             Focus::Tree => self.paste_into_tree(),

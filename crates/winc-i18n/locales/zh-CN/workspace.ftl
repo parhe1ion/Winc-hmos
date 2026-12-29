@@ -3,6 +3,8 @@
 workspace-open-folder-first = 请先打开一个目录
 workspace-no-open-file = 未打开文件
 workspace-file-outside-folders = 当前文件不在打开的目录中
+workspace-file-authorization = 请通过系统文件选择器重新授权文件或目录
+workspace-delete-changed = 删除目标已变化，请刷新文件树后重新确认
 workspace-list-separator = 、
 workspace-quoted-name = 「{ $name }」
 
@@ -189,6 +191,8 @@ workspace-replace-all-confirm = 要在 { $files } 个文件中将 { $total } 处
 workspace-replace-all-button = 替换
 workspace-replace-all-warning = 未打开的文件将被直接修改，且无法撤销。
 workspace-replace-all-changed = 搜索结果已变化，请重新全部替换
+workspace-replace-open-required = 请先打开所有待替换的文件，再执行替换
+workspace-replace-open-save = 替换后可以撤销，保存时才会写入文件。
 workspace-replace-all-done = 已在 { $files } 个文件中替换 { $count } 处
 workspace-replace-all-unsaved = ，其中 { $opened } 个已打开的文件尚未保存
 workspace-replace-all-stale = ；{ $stale } 处在搜索后被修改，未替换
