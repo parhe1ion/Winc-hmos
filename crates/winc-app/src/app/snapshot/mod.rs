@@ -19,6 +19,8 @@ use winc_layout::{
 };
 
 mod editor;
+#[cfg(feature = "embedded")]
+mod embedded;
 #[cfg(unix)]
 mod git;
 mod git_layout;
