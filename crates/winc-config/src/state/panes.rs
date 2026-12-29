@@ -42,6 +42,43 @@ pub struct SessionPane {
     pub active: Option<usize>,
 }
 
+impl SessionPanes {
+    /// 仅写出会话中的 `panes` 对象，供独立保存标签和草稿的窗口使用。
+    pub fn to_json(&self) -> String {
+        panes_json(self).compact()
+    }
+
+    /// 从独立保存的窗格布局恢复对 `tabs` 个标签的引用。布局损坏时仍可平铺恢复文档。
+    pub fn from_json(text: &str, tabs: usize) -> Option<Self> {
+        fn visit(node: &PaneNode, seen: &mut [bool]) -> bool {
+            match node {
+                PaneNode::Pane(at) => seen
+                    .get_mut(*at)
+                    .is_some_and(|used| !std::mem::replace(used, true)),
+                PaneNode::Split { first, second, .. } => visit(first, seen) && visit(second, seen),
+            }
+        }
+
+        let panes = read_panes(&Json::parse(text)?)?;
+        let count = panes.panes.len();
+        // 窗格编号会转为 u32，编辑器还要为下次拆分分配下一个编号。
+        if count >= u32::MAX as usize || panes.focused >= count {
+            return None;
+        }
+        let mut seen = vec![false; count];
+        if !visit(&panes.tree, &mut seen)
+            || seen.contains(&false)
+            || panes.panes.iter().any(|pane| {
+                pane.tabs.iter().any(|&at| at >= tabs)
+                    || pane.active.is_some_and(|at| !pane.tabs.contains(&at))
+            })
+        {
+            return None;
+        }
+        Some(panes)
+    }
+}
+
 /// 读取 `"panes"`：格式不对时返回 `None`，只是不恢复拆分。
 pub(super) fn read_panes(value: &Json) -> Option<SessionPanes> {
     let object = value.as_object()?;

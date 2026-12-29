@@ -44,6 +44,8 @@ struct Position {
 struct Record {
     active: usize,
     tabs: Vec<Position>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    panes: Option<serde_json::Value>,
     grants: Vec<Grant>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pending_revoke: Vec<String>,
@@ -165,7 +167,7 @@ impl Session {
             copies.inform(&mut self.error);
             return Ok(());
         }
-        let mut active = None;
+        let mut opened = vec![None; start.tabs.len()];
         for (order, position) in start.tabs.into_iter().enumerate() {
             let draft = drafts
                 .iter()
@@ -198,9 +200,7 @@ impl Session {
                 self.desktop.editor_mut().new_untitled()
             };
             let id = self.desktop.editor().documents[index].id;
-            if order == start.active {
-                active = Some(id);
-            }
+            opened[order] = Some(id);
             if let Some(r) = &mut self.recovery {
                 r.positions.insert(id, position);
             }
@@ -208,8 +208,14 @@ impl Session {
         for draft in drafts {
             self.restore_draft(draft, None);
         }
-        if let Some(id) = active {
+        if let Some(id) = opened.get(start.active).copied().flatten() {
             self.desktop.editor_mut().active = self.desktop.editor().index_of(id);
+        }
+        if let Some(value) = start.panes
+            && let Some(panes) =
+                winc_config::SessionPanes::from_json(&value.to_string(), opened.len())
+        {
+            self.desktop.restore_session_panes(panes, &opened);
         }
         if self.desktop.editor().active().is_none() {
             self.desktop.editor_mut().new_untitled();
@@ -307,9 +313,11 @@ impl Session {
         }
         let editor = self.desktop.editor();
         let mut drafts = Vec::new();
+        let mut slots = Vec::new();
         let mut record = Record {
             active: editor.active.unwrap_or_default(),
             tabs: Vec::new(),
+            panes: None,
             grants: self
                 .disk
                 .grants
@@ -321,12 +329,13 @@ impl Session {
             pending_revoke: self.disk.pending_revoke.clone(),
             root: editor.root().map(Path::to_path_buf),
         };
-        // 前台标签排在 documents 的开头，平铺恢复时保留活动下标。其他窗格共用的文档只存一次。
+        // 前台标签排在 documents 的开头。其他窗格共用的文档只存一次。
         for (at, doc) in editor.documents.iter().enumerate() {
             if at >= editor.tab_count() && !editor.has_tab(doc.id) && !Backups::wanted(doc) {
                 continue;
             }
             let index = record.tabs.len();
+            slots.push((doc.id, index));
             let selection = doc.selection_before_provisional();
             let old = r.positions.get(&doc.id);
             record.tabs.push(Position {
@@ -353,6 +362,9 @@ impl Session {
             {
                 drafts.push(snapshot);
             }
+        }
+        if let Some(panes) = self.desktop.session_panes(&slots) {
+            record.panes = serde_json::from_str(&panes.to_json()).ok();
         }
         let remove = r
             .drafts
