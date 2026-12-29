@@ -149,7 +149,7 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 
 在 Windows 上，运行 `cargo test --workspace --locked --no-fail-fast` 测试整个 workspace。
 
-界面由 Rust 编写，窗口用 winit，渲染由 [CPUI](https://github.com/DEEIX-AI/cpui) 的渲染层 `cpui-render` 在 CPU 上完成。
+界面由 Rust 编写，[CPUI](https://github.com/DEEIX-AI/cpui) 的 `cpui-render` 在 CPU 上绘制工作区。macOS、Windows 和 Linux 使用 winit 窗口。[鸿蒙 PC 适配版](harmonyos/README.md)在 2in1 模拟器上使用 XComponent 承载同一个工作区。
 
 代码按 crate 分层：
 
@@ -173,6 +173,7 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 | `winc-version` | 产品版本号，取自 `VERSION` 文件 |
 | `winc-app` | 应用本体：窗口、事件、各个界面 |
 | `winc` | 可执行文件的入口，只调用 `winc-app` |
+| `winc-ohos` | 鸿蒙原生窗口的 C 接口，只调用 `winc-app` |
 | `xtask` | 开发自动化：测试、基准、打包 |
 
 ## 参与贡献

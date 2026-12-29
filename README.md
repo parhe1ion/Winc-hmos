@@ -149,7 +149,7 @@ cargo xtask bench                   # measure startup, memory, and scrolling aga
 
 On Windows, use `cargo test --workspace --locked --no-fail-fast` to test the whole workspace.
 
-The interface is written in Rust. Windows come from winit, and rendering is done on the CPU by [CPUI](https://github.com/DEEIX-AI/cpui)'s renderer, `cpui-render`. On macOS, frames are written directly to an IOSurface.
+The interface is written in Rust and rendered on the CPU by [CPUI](https://github.com/DEEIX-AI/cpui)'s `cpui-render`. macOS, Windows, and Linux use winit for window management. On macOS, frames are written directly to an IOSurface. The experimental [HarmonyOS PC port](harmonyos/README.md) hosts the same workspace in an XComponent on the 2in1 emulator.
 
 The workspace is split into crates by responsibility:
 
@@ -173,6 +173,7 @@ The workspace is split into crates by responsibility:
 | `winc-version` | The product version, read from the `VERSION` file |
 | `winc-app` | The application: windows, events, and views |
 | `winc` | The executable's entry point, which only calls into `winc-app` |
+| `winc-ohos` | The native HarmonyOS window's C interface, which only calls into `winc-app` |
 | `xtask` | Development automation: tests, benchmarks, and packaging |
 
 ## Contributing
