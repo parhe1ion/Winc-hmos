@@ -4,6 +4,12 @@
 
 **技术路线**　保留 Winc 的编辑、进程管理和消息协议。随包工具使用绝对路径。Git 状态和差异用进程内库，SSH 把加密通道接到现有远程文件协议。模拟器应用按名称启动 `git`、`ssh`、`sh` 均返回 `ENOENT`，直接启动 `/bin/sh` 可用。macOS 对照环境四者都可启动。
 
+## 在 Mac 上查看 Git
+
+本机安装的 Winc 0.4.0 包含 `winc`、`winc-pty`，通过 [`git.path` 或 `PATH`](../../crates/winc-editor/src/git/locate.rs) 查找 Git。此次使用的是 Apple Git 2.54.0。先在「设置 → 模块」启用 Git，再打开真实仓库。使用 [VS Code 键位](../../crates/winc-keymap/src/presets.rs)时，按 `Control+Shift+G` 打开 Git 侧栏。默认 IDEA 键位下，`⌘0` 聚焦改动列表，`⌘9` 显示日志。
+
+[工作区对照](project.md)使用 `git archive` 导出的快照，目录不含 `.git`。在真实仓库中验证时，[Mac Git 侧栏](images/mac-git.png)能看到 `feature/harmonyos-pc` 和任务卡提交历史。鸿蒙主包未开启 Git 模块，下表的 Git 结果来自独立测试包。
+
 ## 开发与验收结果
 
 从空目录构建的 HAP 全新安装后，连续五次冷启动均通过[十项检查](../probes/src/lib.rs)。每次都从界面和日志读回 `END PASS`，未发现残留子进程。日志从 `BEGIN` 到 `END PASS` 用时 1.19～1.64 秒，包含故意等待超时的时间。复测后已卸载探针。

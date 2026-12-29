@@ -4,6 +4,14 @@
 
 在浏览器中直接打开[八组画面的滑动对照页](compare.html)，可并排查看或拖动分隔线。Mac 工作区截图为 1280 × 820，鸿蒙工作区为 2432 × 1558 物理像素，按 1.90 倍换算后同为 1280 × 820。对照页按工作区对齐。点击原图可查看包含顶部 70 像素系统标题栏的鸿蒙窗口。
 
+对照用的源码快照由 `git archive` 导出，目录中没有 `.git`。要核对本地提交，请打开真实仓库。见 [Mac Git 侧栏与工具验证](tools.md)。
+
+## 同机逐像素测试
+
+[自动化测试](../../crates/winc-app/src/app/snapshot/embedded.rs)在同一台 Mac 上分别创建桌面工作区和嵌入工作区。使用相同字体、主题、可用模块和目录内容，停用动画和光标闪烁。桌面端使用普通目录，嵌入端使用授权目录。两端打开相同的两个标签，选中 `short.rs` 中的 `main`，再由桌面查找命令和宿主按键分别打开查找框。
+
+普通工作区和显示查找框时，按 1.0、1.25、1.9 倍缩放分别比较 CPUI 离屏缓冲区，六组均为 0 个像素不同。测试覆盖文件树、标签、选区、查找框和状态栏。两端的系统字体、窗口装饰和最终显示合成需要另看下方的实机与模拟器截图。
+
 ## 窗口与交互
 
 | 操作与核对项 | 本机 macOS | 鸿蒙 PC 模拟器 |
@@ -60,4 +68,5 @@ git archive eb3631fdc | tar -xf - -C "$fixture"
 WINC_WORKSPACE_BASELINE="$fixture" cargo test --locked -p winc-editor --test authorized_workspace -- --ignored --nocapture
 cargo test --locked -p winc-editor -p winc-search --lib
 cargo test --locked -p winc-app --features embedded --lib ohos::
+cargo test --locked -p winc-app --features embedded --lib app::snapshot::embedded
 ```

@@ -46,7 +46,7 @@ MateBook Pro 模拟器，HarmonyOS 7.0.0.130，API 26，ARM64。屏幕为 3120 �
 
 ## 桌面回归与复测
 
-- `cargo xtask test --all` 在版本 9 通过 1,710 项，按配置跳过 19 项。未启用 `embedded` 的普通桌面版另行运行 `cargo test --locked -p winc-app --lib --no-default-features`，858 项通过，13 项按仓库配置跳过。主机另跑了[项目数据对照](project.md)。
+- `cargo xtask test --all` 在版本 9 通过 1,711 项，按配置跳过 19 项。未启用 `embedded` 的普通桌面版另行运行 `cargo test --locked -p winc-app --lib --no-default-features`，858 项通过，13 项按仓库配置跳过。主机另跑了[项目数据和逐像素对照](project.md)。
 - `cargo xtask bench` 的本机桌面基准全部达标。`large.rs`、`huge.txt`、`huge.rs` 启动中位数为 140.4、140.0、128.2 ms，滚动 P95 为 0.7、1.4、1.0 ms。四个空载样例物理内存为 27.0～32.5 MB。桌面基准与模拟器的文件、计时边界和内存口径不同。
 - 主机工作区与鸿蒙 ARM64 目标均通过严格 Clippy。Rust 文档构建启用 `-D warnings`。ArkTS 对 6 个文件报告 0 个错误和 5 条权限提示，对应清单声明的文件持久化与剪贴板权限。DevEco Code Linter 未报告问题。
 
