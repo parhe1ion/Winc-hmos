@@ -82,7 +82,7 @@ impl ServerChecks {
 }
 
 impl App {
-    /// 打开设置时调用：丢弃上次的检查结果，只列出配置了命令的语言，检查在显示该页时开始。
+    /// 打开设置时丢弃上次的检查结果，显示该页时再检查命令。
     pub(in crate::app) fn reset_lsp_settings(&mut self) {
         let checks = &mut self.lsp.checks;
         checks.round += 1;
@@ -129,6 +129,7 @@ impl App {
     /// 重新计算语言服务器页的列表和各行；检查已开始时把缺少的命令交给后台。
     ///
     /// 列出配置了命令的语言和已安装的插件提供服务器的语言，按名称排列。
+    /// 嵌入窗口没有插件提供清单，为内置语言保留自定义命令入口。
     /// 每种语言按配置的命令各占一行，未配置时一行。
     /// 在设置中添加、尚未选定的服务器另占末尾一行。不访问磁盘。
     pub(in crate::app) fn refresh_lsp_rows(&mut self) {
@@ -137,7 +138,8 @@ impl App {
         let old = std::mem::take(&mut self.settings.listed.lsp);
         let mut languages: Vec<_> = (self.editor.languages().iter())
             .filter(|l| {
-                self.effective_lsp_commands(l.id).is_some()
+                self.is_embedded()
+                    || self.effective_lsp_commands(l.id).is_some()
                     || !self.lsp.checks.removed.contains(l.id)
                         && (servers.for_language(l.id)).any(|server| {
                             server.official || matches_platform(server.platforms, platform)
@@ -217,6 +219,7 @@ impl App {
             .listed
             .lsp
             .iter()
+            .filter(|&&(id, slot)| !self.is_embedded() || self.lsp_configured(id, slot).is_some())
             .filter(|(id, _)| !self.official_pending_language(id))
             .map(|&(id, slot)| {
                 if self.plugin_lsp_at(id, self.plugin_folder()) {
@@ -420,6 +423,7 @@ impl App {
                 _ if unset && self.lsp_servers().for_language(id).next().is_some() => {
                     (String::new(), None)
                 }
+                _ if unset && self.is_embedded() => (t!("format-tool-no-preset").to_owned(), None),
                 _ if unset => (t!("settings-lsp-no-server").to_owned(), None),
                 None => (t!("lsp-searching").to_owned(), None),
                 Some(check) => check_detail(custom, check),
@@ -616,7 +620,7 @@ impl App {
     }
 
     pub(crate) fn open_lsp_server_settings(&mut self, name: String) {
-        let Some(path) = self.store.config_path.clone() else {
+        let Some(path) = self.editable_config_path() else {
             return;
         };
         self.close_settings();
@@ -872,21 +876,23 @@ impl App {
             self.allow_tools(true, false);
         }
         let enabled = self.lsp_enabled();
-        self.store_lsp_commands(id, commands);
+        let changed = self.store_lsp_commands(id, commands);
         if self.lsp_enabled() != enabled {
             self.lsp_module_changed();
+        } else if changed && self.is_embedded() {
+            // 嵌入窗口直接编辑当前配置，没有其他窗口接收并应用配置变更。
+            self.lsp_commands_changed(&[id]);
         }
     }
 
-    fn store_lsp_commands(&mut self, id: &str, commands: Option<Vec<LspCommand>>) {
+    fn store_lsp_commands(&mut self, id: &str, commands: Option<Vec<LspCommand>>) -> bool {
         if let Some(host) = self.workspace_host() {
-            self.update_host_at(host.as_str(), |host| {
+            return self.update_host_at(host.as_str(), |host| {
                 match commands {
                     Some(commands) => host.lsp_commands.insert(id.to_owned(), commands),
                     None => host.lsp_commands.remove(id),
                 };
             });
-            return;
         }
         let global = &mut self.config.lsp_commands;
         let changed = match commands {
@@ -896,6 +902,7 @@ impl App {
         if changed {
             self.save_config();
         }
+        changed
     }
 
     /// 去掉打开的目录所在主机为语言 `id` 写的服务器命令（服务器菜单中的「使用全局设置」），这种

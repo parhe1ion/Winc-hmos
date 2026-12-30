@@ -54,7 +54,7 @@ impl App {
     pub(in crate::app) fn lsp_servers(&self) -> Arc<Servers> {
         // 测试中没有读取插件时使用示例清单。
         #[cfg(test)]
-        if self.contributions().is_none() {
+        if !self.is_embedded() && self.contributions().is_none() {
             return Arc::clone(sample());
         }
         (self.contributions()).map_or_else(Arc::default, |active| Arc::clone(&active.servers))

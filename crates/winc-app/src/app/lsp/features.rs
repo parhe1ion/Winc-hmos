@@ -606,7 +606,7 @@ impl App {
         };
         let same_uri = sent.uri == uri
             || (doc.path.is_some()
-                && winc_editor::shell::lsp_path(&key.root, uri).is_some_and(|given| {
+                && self.lsp_target_path(&key.root, uri).is_some_and(|given| {
                     Some(&self.editor.document_path(&given)) == doc.path.as_ref()
                 }));
         same_uri && !sent.has_unsent_edits(doc) && !sent.version_stale(version)

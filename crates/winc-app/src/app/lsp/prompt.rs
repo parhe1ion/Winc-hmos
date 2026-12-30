@@ -156,6 +156,25 @@ impl App {
         });
     }
 
+    /// 重新授予本机目录后需再次确认该项目的命令。远端项目和已停用的项目保留原选择。
+    #[cfg(feature = "embedded")]
+    pub(in crate::app) fn forget_local_lsp_approvals(&mut self) {
+        self.update_lsp_policy(&[], |policy| {
+            let before = policy.approved.len();
+            policy.approved.retain(|record| {
+                Json::parse(record).is_some_and(|value| {
+                    value
+                        .as_array()
+                        .and_then(|items| items.first())
+                        .and_then(Json::as_str)
+                        .and_then(winc_lsp::file_path)
+                        .is_some_and(|root| winc_backend::is_remote(&root))
+                })
+            });
+            policy.approved.len() != before
+        });
+    }
+
     /// 先更新共享许可，再把同一个修改交给状态写入线程。
     fn update_lsp_policy(
         &mut self,
@@ -232,7 +251,7 @@ impl App {
         self.request_redraw();
     }
 
-    pub(in crate::app) fn plugin_lsp_changed(&mut self, languages: &[&str]) {
+    pub(in crate::app) fn lsp_commands_changed(&mut self, languages: &[&str]) {
         if !self.lsp_enabled() {
             return;
         }

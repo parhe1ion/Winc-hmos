@@ -51,9 +51,19 @@ impl App {
         }
     }
 
-    /// 打开全局配置文件（`config.json`）；文件尚未创建时先写入当前配置。
+    /// 从设置进入编辑器时，只登记应用自己的配置文件，不开放同目录中的其他文件。
+    pub(in crate::app) fn editable_config_path(&mut self) -> Option<PathBuf> {
+        let path = self.store.config_path.clone()?;
+        #[cfg(feature = "embedded")]
+        if let Some(host) = &mut self.host {
+            host.authorize(&path, false);
+        }
+        Some(path)
+    }
+
+    /// 打开全局配置文件（`config.json`），文件尚未创建时先写入当前配置。
     pub(in crate::app) fn open_global_config(&mut self) {
-        let Some(path) = self.store.config_path.clone() else {
+        let Some(path) = self.editable_config_path() else {
             return;
         };
         if !winc_backend::fs::exists(&path) {
@@ -68,7 +78,7 @@ impl App {
             self.hand_to_editor(crate::winc::EditorRequest::OpenGlobalConfigKey(key));
             return;
         }
-        let Some(path) = self.store.config_path.clone() else {
+        let Some(path) = self.editable_config_path() else {
             self.show_settings_error(t!("settings-config-unavailable"));
             return;
         };

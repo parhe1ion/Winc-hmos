@@ -100,10 +100,12 @@ impl App {
             });
             return;
         }
+        let check = self.tree_path_check();
         let work = move || {
             let loaded = unopened
                 .into_iter()
                 .map(|item| {
+                    check(&item.path).ok()?;
                     let opened = Document::read_any(&item.path);
                     let rope = opened.editable_rope()?;
                     let line_ending = LineEnding::detect(rope);
@@ -161,7 +163,7 @@ impl App {
         let owner = self.lsp_owner();
         let elsewhere = |uri: &str| hub.owner(key, uri).is_some_and(|(o, _)| o != owner);
         for item in edit.documents {
-            let given = winc_editor::shell::lsp_path(&key.root, &item.uri)?;
+            let given = self.lsp_target_path(&key.root, &item.uri)?;
             let path = self.editor.document_path(&given);
             let allowed = if winc_backend::is_remote(&key.root) {
                 winc_backend::locate(&path).map(|at| at.target)
@@ -274,16 +276,19 @@ impl App {
 
     /// 所有已打开文档仍保持原版本时，每个文档只提交一个撤销单元。
     fn commit_workspace(&mut self, edit: Prepared) -> bool {
+        let check = self.tree_path_check();
         if self.editor.all_locked()
             || !edit.open.iter().all(|job| {
                 self.editor.document(job.id).is_some_and(|doc| {
                     doc.revision == job.revision
+                        && doc.path.as_deref().is_some_and(|path| check(path).is_ok())
                         && doc.readonly_reason().is_none()
                         && !doc.in_provisional()
                 })
             })
             || edit.loaded.iter().any(|new| {
-                self.open_in_other_window(&new.path)
+                check(&new.path).is_err()
+                    || self.open_in_other_window(&new.path)
                     || (self.editor.documents.iter())
                         .any(|doc| doc.path.as_ref() == Some(&new.path))
             })

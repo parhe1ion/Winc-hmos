@@ -30,7 +30,7 @@ impl App {
             let hub = hub.borrow();
             hub.find(wake).and_then(|(key, server)| {
                 let encoding = server.caps.as_ref()?.encoding;
-                let path = winc_editor::shell::lsp_path(&key.root, &request.uri)?;
+                let path = self.lsp_target_path(&key.root, &request.uri)?;
                 Some((path, encoding))
             })
         };

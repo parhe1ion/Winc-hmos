@@ -292,6 +292,9 @@ impl App {
         source: Option<LspSource>,
         then: impl FnOnce(&mut App) + 'static,
     ) {
+        if self.tree_path_check()(path).is_err() {
+            return;
+        }
         self.open_then(path, false, source.map(super::files::OpenOrigin::Lsp), then);
     }
 

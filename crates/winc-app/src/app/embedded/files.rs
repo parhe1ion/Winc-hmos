@@ -84,21 +84,24 @@ impl Host {
                 && path.file_name().is_some()
                 && path.parent().is_some_and(real))
     }
+
+    pub(in crate::app) fn authorize(&mut self, path: &Path, directory: bool) {
+        let paths = if directory {
+            &mut self.files.roots
+        } else {
+            &mut self.files.files
+        };
+        if !paths.iter().any(|p| p == path) {
+            paths.push(path.to_path_buf());
+        }
+    }
 }
 
 impl Embedded {
     /// 登记由系统选择器授予或重新激活的文件或目录。
     pub fn authorize(&mut self, path: &Path, directory: bool) {
-        let Some(host) = &mut self.app.host else {
-            return;
-        };
-        let paths = if directory {
-            &mut host.files.roots
-        } else {
-            &mut host.files.files
-        };
-        if !paths.iter().any(|p| p == path) {
-            paths.push(path.to_path_buf());
+        if let Some(host) = &mut self.app.host {
+            host.authorize(path, directory);
         }
     }
 
@@ -185,6 +188,7 @@ impl Embedded {
             }
         }
         self.forget_ssh_identities();
+        self.app.forget_local_lsp_approvals();
         self.app.cancel_local_clone();
         self.app.close_documents(&files);
         if !self.app.editor.root().is_some_and(winc_backend::is_remote) {

@@ -671,7 +671,10 @@ impl App {
         self.history.closed.clear();
         self.jumps.navigation.clear();
         // 旧目录的标签都已关闭时立即解除本窗口对旧目录语言服务器的占用，不再等到空闲超时。
-        if self.editor.documents.is_empty() {
+        if self.is_embedded() {
+            #[cfg(feature = "embedded")]
+            self.reset_embedded_lsp();
+        } else if self.editor.documents.is_empty() {
             self.leave_lsp();
         }
         if !self.restricted_workspace() {

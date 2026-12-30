@@ -19,7 +19,11 @@ impl App {
         if !self.lsp_enabled() {
             return;
         }
-        let Some(doc) = self.editor.document(id).filter(|doc| doc.supports_lsp()) else {
+        let Some(doc) = self
+            .editor
+            .document(id)
+            .filter(|doc| self.lsp_document_available(doc))
+        else {
             return;
         };
         let language = doc.highlighter.language().id;
@@ -66,6 +70,9 @@ impl App {
         let known = self.lsp_servers();
         let configured = self.lsp_commands_at(language, Some(&path));
         if configured.is_none() && known.automatic(language).next().is_none() {
+            return;
+        }
+        if self.tree_path_check()(&path).is_err() {
             return;
         }
         let folder = self.editor.root();
@@ -310,8 +317,9 @@ impl App {
             && self.editor.document(probe.id).is_some_and(|doc| {
                 doc.path.as_ref() == Some(&probe.path)
                     && doc.highlighter.language().id == probe.language
-                    && doc.supports_lsp()
+                    && self.lsp_document_available(doc)
             })
+            && self.tree_path_check()(&probe.path).is_ok()
             && probe.folder.as_deref() == self.editor.root()
             && probe.configured.as_ref() == self.lsp_commands_at(probe.language, Some(&probe.path))
             && probe.plugin == self.plugin_lsp_at(probe.language, Some(&probe.path))

@@ -569,7 +569,7 @@ impl PluginCatalog {
 impl App {
     /// 是否需要读取插件：插件模块开启，或要使用官方插件提供的语言服务器和调试适配器。
     pub(crate) fn plugins_wanted(&self) -> bool {
-        self.plugins_enabled() || wants_tools(&self.config)
+        self.plugins_enabled() || !self.is_embedded() && wants_tools(&self.config)
     }
 
     /// 清单为 `catalog` 时本窗口是否使用插件：插件模块开启，或装有要使用的官方插件。
@@ -634,7 +634,7 @@ impl App {
 
     /// 后台安装更新前用过、尚未装好的官方插件，见 [`App::note_language_plugins`]。
     pub(in crate::app) fn install_used_plugins(&self) {
-        if wants_tools(&self.config) {
+        if !self.is_embedded() && wants_tools(&self.config) {
             self.need_official(false, |official| used(&self.state, official.id));
         }
     }
@@ -713,6 +713,9 @@ impl App {
 
     /// 语言 `language` 的语言服务器由尚未安装的官方插件提供时，返回该插件的标识。
     pub(in crate::app) fn missing_language_plugin(&self, language: &str) -> Option<&'static str> {
+        if self.is_embedded() {
+            return None;
+        }
         let official = (OFFICIAL.iter()).find(|one| one.languages.contains(&language))?;
         let served = self.lsp_servers().for_language(language).next().is_some();
         (!served && !self.official_pending_language(language)).then_some(official.id)
@@ -754,7 +757,8 @@ impl App {
 
     /// 提供语言 `language` 的语言服务器的官方插件是否仍在安装或读取。
     pub(in crate::app) fn official_pending_language(&self, language: &str) -> bool {
-        self.config.lsp_enabled != Some(false)
+        !self.is_embedded()
+            && self.config.lsp_enabled != Some(false)
             && self.official_pending(|official| official.languages.contains(&language))
     }
 

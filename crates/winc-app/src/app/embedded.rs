@@ -99,7 +99,13 @@ impl Embedded {
             }
         }
         app.settle_focus();
-        self.wake = app.tick();
+        // 桌面端由多窗口事件循环统一回收空闲服务，并投递会话解除等消息。
+        let hub = app.lsp_hub();
+        let idle = hub.borrow_mut().stop_idle(Instant::now());
+        if hub.borrow().has_mail(app.lsp_owner()) {
+            app.receive_lsp();
+        }
+        self.wake = app.tick().into_iter().chain(idle).min();
         app.frame.dirty
     }
 

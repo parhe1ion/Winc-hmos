@@ -359,6 +359,15 @@ impl Manager {
 }
 
 impl App {
+    /// 本机只选了文件时，没有可交给外部程序的项目目录。
+    fn lsp_document_available(&self, doc: &Document) -> bool {
+        doc.supports_lsp()
+            && (!self.is_embedded()
+                || doc.path.as_deref().is_some_and(|path| {
+                    winc_backend::is_remote(path) || self.project_for_lsp(path).is_some()
+                }))
+    }
+
     /// 语言服务器是否可用。`lsp.enabled` 没有写明时，插件或用户的设置提供了服务器即可用。不可用时
     /// 不查找服务器，也不给出启用提示和状态栏项。
     pub(crate) fn lsp_enabled(&self) -> bool {
@@ -421,7 +430,12 @@ impl App {
             .and_then(|id| self.editor.document(id)?.path.as_deref())
             .and_then(|path| self.project_for_lsp(path))
             .map(Path::to_path_buf);
+        let check = self.tree_path_check();
         for key in keys {
+            // 提示显示期间，目录可能已关闭或被替换为链接。
+            if check(&key.root).is_err() {
+                continue;
+            }
             let policy = self.link.shared.lsp_policy(&self.state);
             if key.project.is_some() && !key.approved(&policy.borrow()) {
                 self.offer_lsp(key.clone());
@@ -583,6 +597,13 @@ impl App {
         self.lsp.probes.clear();
     }
 
+    /// 文件 URI 由服务器所在的主机解释。预览或编辑前先按工作区授权检查原始路径。
+    fn lsp_target_path(&self, root: &Path, uri: &str) -> Option<PathBuf> {
+        let path = winc_editor::shell::lsp_path(root, uri)?;
+        self.tree_path_check()(&path).ok()?;
+        Some(path)
+    }
+
     /// 把服务器给出的文件 URI 换算为本程序的路径，按当前文档所在的主机（没有当前文档时按打开的
     /// 目录）换算：跳转等请求都由当前文档发起。
     pub(super) fn lsp_uri_path(&self, uri: &str) -> Option<PathBuf> {
@@ -590,14 +611,14 @@ impl App {
         let reference = active
             .or(self.editor.root())
             .unwrap_or(std::path::Path::new("/"));
-        winc_editor::shell::lsp_path(reference, uri)
+        self.lsp_target_path(reference, uri)
     }
 
     /// 把服务器 `source` 给出的文件 URI 换算为本程序的路径，按该服务器所在的主机换算。来源未知时
     /// 同 [`App::lsp_uri_path`]。
     fn lsp_source_path(&self, source: Option<&LspSource>, uri: &str) -> Option<PathBuf> {
         match source {
-            Some(LspSource(key)) => winc_editor::shell::lsp_path(&key.root, uri),
+            Some(LspSource(key)) => self.lsp_target_path(&key.root, uri),
             None => self.lsp_uri_path(uri),
         }
     }
@@ -605,6 +626,19 @@ impl App {
     /// 是否有服务器在运行或进行关闭握手。
     pub(crate) fn lsp_running(&self) -> bool {
         self.link.shared.lsp.borrow().running()
+    }
+
+    /// 切换或关闭授权工作区后，原标签仍可保留，但不能继续让旧项目的服务处理文档。
+    #[cfg(feature = "embedded")]
+    pub(in crate::app) fn reset_embedded_lsp(&mut self) {
+        self.leave_lsp();
+        self.close_lsp_offers(|_| true);
+        self.lsp.pending.clear();
+        self.lsp.probes.clear();
+        self.lsp.projects = Default::default();
+        self.lsp.previews = None;
+        self.lsp.active = None;
+        self.link.shared.lsp_asked.borrow_mut().clear();
     }
 
     /// 窗口关闭或禁用语言服务器时解除全部文档关联，不再使用各服务器；其他窗口仍在使用的服务器继续运行。

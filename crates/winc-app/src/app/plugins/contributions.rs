@@ -1108,7 +1108,7 @@ impl App {
             .collect();
         affected.extend((changed.iter()).filter(|id| self.lsp_commands_for(id).is_none()));
         if files_changed || !affected.is_empty() {
-            self.plugin_lsp_changed(&affected);
+            self.lsp_commands_changed(&affected);
         }
         if lsp_changed || files_changed && self.lsp_enabled() {
             self.lsp_module_changed();

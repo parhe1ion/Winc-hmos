@@ -67,3 +67,74 @@ fn diagnostics_accept_server_monotonic_versions_and_reject_regressed_versions() 
         assert_eq!(take_diagnostics(&mut session, &mut editor, &diag), expected);
     }
 }
+
+#[cfg(feature = "embedded")]
+#[test]
+fn local_server_targets_follow_the_current_project_and_do_not_follow_links() {
+    use std::fs;
+    use winc_config::Config;
+    use winc_editor::Editor;
+    let temp = tempfile::tempdir().unwrap();
+    let parent = fs::canonicalize(temp.path()).unwrap();
+    let root = parent.join("project");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("源.lua");
+    let outside = parent.join("outside.lua");
+    let link = root.join("linked.lua");
+    fs::write(&file, "return 1").unwrap();
+    fs::write(&outside, "return 2").unwrap();
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    let mut app = App::for_test(Editor::for_authorized_files(), Config::default());
+    app.host = Some(Default::default());
+    let uri = |path: &Path| winc_lsp::file_uri(path).unwrap();
+    assert!(app.lsp_target_path(&root, &uri(&file)).is_none());
+    app.editor.open(&file);
+    let doc = app.editor.active().unwrap();
+    assert!(doc.supports_lsp());
+    assert!(!app.lsp_document_available(doc));
+    app.editor.open_authorized_folder(&root, false).unwrap();
+    assert!(app.lsp_document_available(app.editor.active().unwrap()));
+    assert_eq!(
+        app.lsp_target_path(&root, &uri(&file)).as_ref(),
+        Some(&file)
+    );
+    assert!(app.lsp_target_path(&root, &uri(&outside)).is_none());
+    assert!(app.lsp_target_path(&root, &uri(&link)).is_none());
+    let queued = app.tree_path_check();
+    assert!(queued(&file).is_ok());
+    fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink(&outside, &file).unwrap();
+    assert!(queued(&file).is_err());
+    app.editor.workspace = None;
+    assert!(queued(&root).is_err());
+}
+
+#[cfg(feature = "embedded")]
+#[test]
+fn forgetting_local_grants_preserves_only_remote_server_approvals() {
+    let mut app = App::for_test(
+        winc_editor::Editor::for_authorized_files(),
+        Default::default(),
+    );
+    app.host = Some(Default::default());
+    let remote = winc_backend::virtual_path(
+        &winc_backend::Target::new("user@host").unwrap(),
+        b"/project",
+    );
+    let approval = |root: &Path| {
+        winc_config::Json::Array(vec![
+            prompt::path_identity(root),
+            prompt::path_identity(Path::new("/bin/server")),
+        ])
+        .compact()
+    };
+    let local = approval(Path::new("/projects/test"));
+    let other = approval(&remote);
+    app.state.lsp.approved = vec![local, other.clone()];
+    app.forget_local_lsp_approvals();
+    assert_eq!(app.state.lsp.approved, [other]);
+    assert_eq!(
+        app.link.shared.lsp_policy(&app.state).borrow().approved,
+        app.state.lsp.approved
+    );
+}

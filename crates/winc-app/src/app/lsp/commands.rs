@@ -64,7 +64,9 @@ impl App {
 
     /// 说明当前文档不适合交给服务器的原因。
     fn lsp_unavailable(&self, doc: &Document) -> &'static str {
-        if doc.is_large() {
+        if doc.supports_lsp() && !self.lsp_document_available(doc) {
+            t!("workspace-file-authorization")
+        } else if doc.is_large() {
             t!("lsp-large-file")
         } else {
             t!("lsp-unavailable")
@@ -169,7 +171,7 @@ impl App {
         {
             return None;
         }
-        if !doc.supports_lsp() {
+        if !self.lsp_document_available(doc) {
             return Some((LspState::Unavailable, 0));
         }
         let keys = self.lsp.keys(doc.id);
@@ -300,7 +302,7 @@ impl App {
         let failed = servers.iter().any(|s| s.is_some_and(|s| s.error.is_some()));
         let logged: Vec<bool> = servers.iter().map(Option::is_some).collect();
         drop(hub);
-        let eligible = doc.supports_lsp();
+        let eligible = self.lsp_document_available(doc);
         let mut entries = Vec::new();
         if full && !keys.is_empty() {
             for i in 0..keys.len() {

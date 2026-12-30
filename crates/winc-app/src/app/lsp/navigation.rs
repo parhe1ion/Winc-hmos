@@ -391,7 +391,11 @@ impl App {
             beside,
         };
         let ticket = Arc::downgrade(&previews.ticket);
-        let read = move |path: &Path| read_text(path, &ticket);
+        let check = self.tree_path_check();
+        let read = move |path: &Path| {
+            check(path).ok()?;
+            read_text(path, &ticket)
+        };
         let Some(proxy) = self.link.proxy.clone() else {
             // 测试中没有事件循环，同步读取。
             return self.list_lsp_places(kind, previews.name, read_previews(items, read), beside);

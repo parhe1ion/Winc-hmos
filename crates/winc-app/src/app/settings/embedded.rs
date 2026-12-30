@@ -11,7 +11,6 @@ impl App {
         config.terminal_enabled.get_or_insert(true);
         // UIAbility 没有可由 Git 调用的 winc --wait 命令，保留 Shell 自己的编辑器。
         config.terminal_git_editor = Some(false);
-        config.lsp_enabled = Some(false);
         config.plugins_enabled = Some(false);
         config.debug_enabled = Some(false);
         config.telemetry_enabled = Some(false);
@@ -27,7 +26,6 @@ impl App {
             || !matches!(
                 setting,
                 Setting::TerminalGitEditor
-                    | Setting::LspEnabled
                     | Setting::PluginsModule
                     | Setting::DebugEnabled
                     | Setting::Telemetry
@@ -100,7 +98,7 @@ mod tests {
         ] {
             assert!(!app.switch_on(setting), "{setting:?}");
         }
-        assert_eq!(app.tool_mode(Setting::LspEnabled), Some(false));
+        assert_eq!(app.tool_mode(Setting::LspEnabled), None);
         assert_eq!(app.tool_mode(Setting::DebugEnabled), Some(false));
         assert!(app.terminal_enabled() && app.git_enabled() && app.remote_enabled());
         app.settings_toggle(Setting::TerminalGitEditor);
@@ -108,6 +106,55 @@ mod tests {
         assert!(app.switch_on(Setting::SystemTitleBar));
         assert!(app.switch_on(Setting::FormatOnSave));
         assert!(!app.palette.dark);
+    }
+
+    #[test]
+    fn language_servers_can_be_configured_without_plugins_and_survive_reload() {
+        let mut app = embedded_app();
+        assert!(!app.lsp_enabled());
+        assert!(!app.reject_embedded_setting(Setting::LspEnabled));
+        assert!(app.settings_modules().lsp);
+        app.reset_lsp_settings();
+        assert!(app.settings.listed.lsp.contains(&("typescript", 0)));
+        let command = "typescript-language-server --stdio";
+        app.settings_commit_lsp("typescript", 0, Some(command.into()));
+        assert!(app.lsp_enabled());
+        assert!(!app.plugins_wanted());
+        assert!(!app.official_pending_language("typescript"));
+        assert!(app.missing_language_plugin("rust").is_none());
+        let configured = app.config.clone();
+        app.set_tool_mode(Setting::LspEnabled, Some(false));
+        app.adopt_config(app.config.clone());
+        assert!(!app.lsp_enabled());
+        assert!(!app.settings_modules().lsp);
+        app.adopt_config(configured);
+        assert!(app.lsp_enabled());
+        assert_eq!(app.lsp_commands_for("typescript").unwrap()[0].line, command);
+        app.set_tool_mode(Setting::LspEnabled, Some(true));
+        assert_eq!(app.tool_mode(Setting::LspEnabled), Some(true));
+        assert!(!app.plugins_enabled());
+        assert_eq!(app.tool_mode(Setting::DebugEnabled), Some(false));
+    }
+
+    #[test]
+    fn server_settings_open_only_the_private_config_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let config = root.join("config.json");
+        let session = root.join("session.json");
+        std::fs::write(&config, "{}").unwrap();
+        std::fs::write(&session, "{}").unwrap();
+        let mut app = embedded_app();
+        app.editor = Editor::for_authorized_files();
+        app.store.config_path = Some(config.clone());
+        assert!(!app.host.as_ref().unwrap().permits(&config, false));
+        app.open_lsp_server_settings("emmylua_ls".into());
+        assert_eq!(app.editor.active().unwrap().path.as_ref(), Some(&config));
+        let host = app.host.as_ref().unwrap();
+        assert!(host.permits(&config, false));
+        assert!(!host.permits(&session, false));
+        assert!(!host.permits_folder(&root));
+        assert!(app.tree_path_check()(&config).is_err());
     }
 
     #[test]

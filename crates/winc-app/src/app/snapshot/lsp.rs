@@ -31,7 +31,8 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// 时不发布诊断，改为声明拉取诊断：首次请求返回结果 `r1`，带上 `r1` 的请求返回未变。保存后
 /// 要求客户端刷新诊断，此后的请求返回新的结果 `r2`。文档路径含 `lsp-modified-nav` 时，第一个
 /// 定义或引用请求以 `ContentModified` 拒绝；含 `lsp-stuck-nav` 时每个都拒绝。
-/// 第四个参数可指定定义所在的文件；第五个参数为 `list` 时另外返回当前文件中的一处位置。
+/// 第三个参数为 `stall` 时忽略初始化请求。第四个参数可指定定义所在的文件，第五个参数为
+/// `list` 时另外返回当前文件中的一处位置。
 const SERVER: &str = r#"#!/bin/sh
 export LC_ALL=C
 uri=$1
@@ -58,6 +59,7 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
     printf '{"testPid":"%s",%s\n' "$$" "${body#\{}" | /bin/dd obs=1048576 2>/dev/null >> "$trace"
     case "$body" in
         *'"method":"initialize"'*)
+            [ "$fail" = stall ] && continue
             if [ "$fail" = fail ]; then
                 echo 'test server failure' >&2
                 exit 1
@@ -212,6 +214,8 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             edit='[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"fixed"}]'
             if [ "$fail" = nosync ]; then
                 send "{\"jsonrpc\":\"2.0\",\"id\":\"apply-1\",\"method\":\"workspace/applyEdit\",\"params\":{\"edit\":{\"documentChanges\":[{\"textDocument\":{\"uri\":\"$uri\",\"version\":7},\"edits\":$edit}]}}}"
+            elif [ "$fail" = pair ]; then
+                send "{\"jsonrpc\":\"2.0\",\"id\":\"apply-1\",\"method\":\"workspace/applyEdit\",\"params\":{\"edit\":{\"changes\":{\"$uri\":$edit,\"${uri%/*}/a.txt\":$edit}}}}"
             else
                 send "{\"jsonrpc\":\"2.0\",\"id\":\"apply-1\",\"method\":\"workspace/applyEdit\",\"params\":{\"edit\":{\"changes\":{\"$uri\":$edit}}}}"
             fi
@@ -1003,3 +1007,6 @@ fn invalid_project_config_keeps_the_last_approved_server_options() {
     );
     finish_server_fixture(app, dir);
 }
+
+#[cfg(feature = "embedded")]
+mod embedded;

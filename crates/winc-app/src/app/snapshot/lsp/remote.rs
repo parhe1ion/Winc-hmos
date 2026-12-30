@@ -9,12 +9,30 @@ use crate::app::snapshot::remote::{loopback, remote_test};
 /// 远端的文档，编辑经保持打开的标准输入送达。
 #[test]
 fn servers_for_a_remote_project_run_over_the_connection() {
+    check_remote_server(blank_app(false));
+}
+
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_remote_project_uses_the_command_of_the_connected_host() {
+    let mut app = blank_app(false);
+    app.editor = Editor::for_authorized_files();
+    app.host = Some(Default::default());
+    check_remote_server(app);
+}
+
+fn check_remote_server(mut app: App) {
     let _connections = remote_test();
-    let dir = sample_folder("lsp-remote");
+    let fixture = if app.is_embedded() {
+        "lsp-remote-embedded"
+    } else {
+        "lsp-remote"
+    };
+    let dir = sample_folder(fixture);
     let script = dir.join("fake-ls");
     let trace = dir.join("messages.jsonl");
     winc_backend::testing::write_script(&script, SERVER);
-    let target = loopback("app-lsp-remote");
+    let target = loopback(fixture);
     let root = winc_backend::virtual_path(&target, dir.as_os_str().as_bytes());
     let file = root.join("short.rs");
     let uri = winc_lsp::file_uri(&dir.join("short.rs")).unwrap();
@@ -23,7 +41,6 @@ fn servers_for_a_remote_project_run_over_the_connection() {
         Some(uri.as_str())
     );
 
-    let mut app = blank_app(false);
     app.config.remote_enabled = Some(true);
     app.config.lsp_enabled = Some(true);
     app.config.lsp_auto_start = Some(true);
@@ -32,9 +49,22 @@ fn servers_for_a_remote_project_run_over_the_connection() {
         script.display(),
         trace.display()
     );
-    app.config
-        .lsp_commands
-        .insert("rust".into(), vec![command.into()]);
+    if app.is_embedded() {
+        app.config.lsp_commands.insert(
+            "rust".into(),
+            vec!["missing-local-server".to_owned().into()],
+        );
+        app.config
+            .remote_hosts
+            .entry(target.as_str().to_owned())
+            .or_default()
+            .lsp_commands
+            .insert("rust".into(), vec![command.into()]);
+    } else {
+        app.config
+            .lsp_commands
+            .insert("rust".into(), vec![command.into()]);
+    }
     app.open_folder(&root);
     winc_backend::remote::allow_blocking(|| app.open_path(&file));
     wait_for(&mut app, |app| {

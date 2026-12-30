@@ -316,7 +316,7 @@ impl App {
                 .filter(|id| old.lsp_command(id, host) != self.config.lsp_command(id, host))
                 .collect();
             if !languages.is_empty() {
-                self.plugin_lsp_changed(&languages);
+                self.lsp_commands_changed(&languages);
             }
         }
         if lsp_servers {

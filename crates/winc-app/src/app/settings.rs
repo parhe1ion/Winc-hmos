@@ -791,7 +791,8 @@ impl App {
             terminal: self.terminal_enabled(),
             remote: self.remote_enabled(),
             plugins: self.plugins_enabled(),
-            lsp: self.lsp_enabled(),
+            // 嵌入窗口没有插件，自动模式也要能填写第一条服务器命令。
+            lsp: self.lsp_enabled() || self.is_embedded() && self.config.lsp_enabled.is_none(),
             debug: self.debug_enabled(),
         }
     }

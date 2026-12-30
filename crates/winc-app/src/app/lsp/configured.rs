@@ -373,8 +373,13 @@ impl App {
         let project = &self.lsp.projects.folders[&root];
         let known = project.stamp;
         let remote = winc_backend::is_remote(&root);
+        let check = self.tree_path_check();
         let work = move || {
-            let mut stamp = ProjectStamp::read(&root);
+            let mut stamp = if check(&project_config_path(&root)).is_ok() {
+                ProjectStamp::read(&root)
+            } else {
+                ProjectStamp::Missing
+            };
             let (options, problems) = if let Some((started, update)) = shared {
                 // 读取后又写入的文件不能用新时间标记旧内容。
                 let started = started.into();
