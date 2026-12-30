@@ -1,16 +1,21 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="./crates/winc-app/assets/icon.svg" alt="" width="88" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">Winc-hmos</h1>
 
-<p align="center">
-  A lighter, faster, more comfortable desktop editor.
-</p>
+<p align="center">Winc 的鸿蒙 PC 适配版 · Unofficial HarmonyOS PC port of <a href="https://github.com/DEEIX-AI/Winc">Winc</a></p>
+<p align="center">English · <a href="./README.zh-CN.md">简体中文</a> · <a href="./harmonyos/README.md">鸿蒙构建指南</a></p>
 
-<p align="center">
-  English | <a href="./README.zh-CN.md">简体中文</a>
-</p>
+This fork brings the desktop Rust and CPUI workspace to HarmonyOS PC. It adds native window and input handling, file access, a terminal, external Git, SSH workspaces and language servers. The editor, file tree, tabs and search UI are shared with the desktop editions.
+
+**Source preview · 2026-12-30** — Tested on a Huawei HAD-W32 and the 2in1 emulator. The target is ARM64, API 26. OpenHarmony has a separate build check only. There is no public signed HAP yet. The desktop downloads below are for the upstream project.
+
+[Build and setup](harmonyos/README.md) · [Git and SSH](harmonyos/acceptance/git-ssh.md) · [LSP and example project](harmonyos/acceptance/lsp.md) · [Test coverage](harmonyos/TASKS.md)
+
+[![Winc workspace on the HarmonyOS 2in1 emulator, with the project tree and Cargo.toml open](harmonyos/acceptance/images/hmos-workspace.png)](harmonyos/acceptance/project.md)
+
+## Upstream Winc for macOS, Linux and Windows
 
 <p align="center">
   <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
@@ -149,7 +154,7 @@ cargo xtask bench                   # measure startup, memory, and scrolling aga
 
 On Windows, use `cargo test --workspace --locked --no-fail-fast` to test the whole workspace.
 
-The interface is written in Rust and rendered on the CPU by [CPUI](https://github.com/DEEIX-AI/cpui)'s `cpui-render`. macOS, Windows, and Linux use winit for window management. On macOS, frames are written directly to an IOSurface. The experimental [HarmonyOS PC port](harmonyos/README.md) hosts the same workspace in an XComponent on the 2in1 emulator.
+The interface is written in Rust and rendered on the CPU by [CPUI](https://github.com/DEEIX-AI/cpui)'s `cpui-render`. macOS, Windows, and Linux use winit for window management. On macOS, frames are written directly to an IOSurface. The experimental [HarmonyOS PC port](harmonyos/README.md) hosts the same workspace in an XComponent on HarmonyOS PC.
 
 The workspace is split into crates by responsibility:
 

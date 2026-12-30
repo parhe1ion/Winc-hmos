@@ -1,16 +1,21 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="./crates/winc-app/assets/icon.svg" alt="" width="88" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">Winc-hmos</h1>
 
-<p align="center">
-  更轻、更快、更顺手的桌面编辑器。
-</p>
+<p align="center">面向 HarmonyOS PC 的 <a href="https://github.com/DEEIX-AI/Winc">Winc</a> 非官方适配版</p>
+<p align="center"><a href="./README.md">English</a> · 简体中文 · <a href="./harmonyos/README.md">鸿蒙构建指南</a></p>
 
-<p align="center">
-  <a href="./README.md">English</a> | 简体中文
-</p>
+Winc-hmos 复用桌面版的 Rust 和 CPUI 工作区，包括编辑器、文件树、标签栏、搜索框和状态栏。鸿蒙端接入了原生窗口、输入法和文件授权，支持终端、外部 Git、SSH 远程开发和语言服务器。
+
+**源码预览 · 2026 年 12 月 30 日**　已在华为 HAD-W32 和 2in1 模拟器上验证，目标为 ARM64、API 26。OpenHarmony 目前仅完成独立试编译。暂未发布公开签名的 HAP，下方的桌面版下载链接指向上游项目。
+
+[构建与使用](harmonyos/README.md) · [Git 与 SSH](harmonyos/acceptance/git-ssh.md) · [LSP 验收与示例](harmonyos/acceptance/lsp.md) · [任务进度](harmonyos/TASKS.md)
+
+[![鸿蒙 2in1 模拟器上的 Winc 工作区，文件树和 Cargo.toml 已打开](harmonyos/acceptance/images/hmos-workspace.png)](harmonyos/acceptance/project.md)
+
+## 上游 Winc 桌面版
 
 <p align="center">
   <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
@@ -149,7 +154,7 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 
 在 Windows 上，运行 `cargo test --workspace --locked --no-fail-fast` 测试整个 workspace。
 
-界面由 Rust 编写，[CPUI](https://github.com/DEEIX-AI/cpui) 的 `cpui-render` 在 CPU 上绘制工作区。macOS、Windows 和 Linux 使用 winit 窗口。[鸿蒙 PC 适配版](harmonyos/README.md)在 2in1 模拟器上使用 XComponent 承载同一个工作区。
+界面由 Rust 编写，[CPUI](https://github.com/DEEIX-AI/cpui) 的 `cpui-render` 在 CPU 上绘制工作区。macOS、Windows 和 Linux 使用 winit 窗口。[鸿蒙 PC 适配版](harmonyos/README.md)在鸿蒙 PC 上使用 XComponent 承载同一个工作区。
 
 代码按 crate 分层：
 

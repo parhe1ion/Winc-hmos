@@ -4,6 +4,12 @@
 
 [分阶段任务卡](TASKS.md) · [LSP 使用与验收](acceptance/lsp.md) · [LSP 界面对照](acceptance/lsp.html) · [Git 与 SSH 真机验收](acceptance/git-ssh.md) · [真机与 Mac 截图](acceptance/git-ssh.html) · [滑动对照八组画面](acceptance/compare.html) · [Mac 与鸿蒙实测对照](acceptance/project.md) · [文件权限与保存](acceptance/files.md) · [模拟器运行记录](acceptance/runtime.md) · [开发工具验证](acceptance/tools.md)
 
+## 系统支持范围
+
+本仓库默认面向 HarmonyOS PC 的 ARM64 设备。主包目标为 API 26、设备类型为 `2in1`。Rust 目标 `aarch64-unknown-linux-ohos` 也用于 OpenHarmony。
+
+2026 年 12 月 30 日在独立副本中试编译 OpenHarmony。使用 OpenHarmony SDK 26.0.1.130，将 `runtimeOS` 设为 `OpenHarmony`，编译和目标 SDK 设为 `26.0.1`，最低兼容版本保留 `26.0.0`，原生编译器选 `Original`。OpenHarmony 的模块配置不接受 `easyGo`，因此仅在试验副本中移除了该字段。相同的应用源码生成了未签名 HAP，包内 `compileSdkType` 为 `OpenHarmony`。尚未在 OpenHarmony 发行版上验证安装、窗口、数字键输入、文件权限及外部工具。
+
 ## 架构
 
 ```text
