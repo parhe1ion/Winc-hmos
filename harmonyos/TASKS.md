@@ -28,6 +28,16 @@
 | OH-17 | 复用远程工作区和服务程序 | 首次部署后打开目录、编辑、搜索、查看 Git 和远程终端。断线保留草稿，重连免重复部署，重新保存并撤销 | [两端通过](acceptance/git-ssh.html#19-offline-save) |
 | OH-18 | 验证发行签名 | 用含目标设备和受限权限的指定设备发布 Profile 签名，复跑 OH-15～17 | [待匹配的发布 Profile](acceptance/git-ssh.md)，Release 构建配调试签名会被拒绝启动辅助程序 |
 
+## 语言服务器的主包验收
+
+[需求场景](../openspec/changes/harmonyos-lsp/specs/harmonyos-lsp/spec.md) · [架构设计](../openspec/changes/harmonyos-lsp/design.md) · [实施清单](../openspec/changes/harmonyos-lsp/tasks.md)
+
+| 编号 | 开发目标 | 验收目标 | 结果 |
+| --- | --- | --- | --- |
+| OH-19 | 开放语言服务器设置，复用桌面命令查找和信任确认 | 无插件时可设置命令，重载后保留用户选择。本机读登录环境，SSH 按对应主机选择程序 | 待验收 |
+| OH-20 | 授权范围与会话回收 | 单文件不扩展到父目录，跳转与编辑检查越界目标。撤销、停用与超时后不接收旧结果 | 待验收 |
+| OH-21 | 真实语言服务器和桌面对照 | 在鸿蒙 PC 和 Mac 上用同一工程核对诊断、补全、撤销、定义位置，另测 SSH 工作区 | 待验收 |
+
 ## 本地 Git 提交索引
 
 分支 `feature/harmonyos-pc` 从 `dev` 的 `8095a0aee` 开始。一个提交可覆盖多张任务卡，用 `git show --stat 提交号` 查看对应文件。
