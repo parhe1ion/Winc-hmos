@@ -2,17 +2,23 @@
 
 ## 需要哪些权限
 
-Winc 在 PC 上从系统选择器获取用户选定的本机文件或目录。**本地调试需要声明持久化权限，当前工作区不需要申请整个用户目录的读写权限。** 工程的最低兼容版本为 API 26。
+Winc 在 PC 上从系统选择器获取用户选定的本机文件或目录。版本 10 的[主包](../entry/src/main/module.json5)同时声明了选择器持久授权和 PC 开发工具使用的受限权限。工程的最低兼容版本为 API 26。
 
 | 使用场景 | 当前处理 | 申请要求 |
 | --- | --- | --- |
 | 打开文件、打开目录、指定另存位置 | `DocumentViewPicker` 返回临时读写授权。只接受 `file://docs/` 本机 URI，路径由 `FileUri.path` 解析 | 用户在选择器确认。取消不改变当前文档 |
 | 退出后恢复 | [清单](../entry/src/main/module.json5)声明 `ohos.permission.FILE_ACCESS_PERSIST`，选择后调用 `persistPermission`，重启时用原始 URI 调用 `activatePermission` 并检查可读性 | 仅适配 API 12 及以上的应用在本地调试时可以直接声明。上架前仍须申请 ACL 权限 |
-| 通过命令行工具直接操作用户目录、创建软链接等 | 主包未声明 `ohos.permission.READ_WRITE_USER_FILE` | 华为对 PC/2in1 的 IDE、开发调测工具开放申请。启用此类访问前需要单独评估和申请 |
+| 通过命令行工具直接操作用户目录、创建软链接等 | 主包声明 `ohos.permission.READ_WRITE_USER_FILE`、`ohos.permission.CUSTOM_SANDBOX`，远程连接使用 `ohos.permission.INTERNET` | 受限权限须由对应的签名 Profile 支持。已在 HAD-W32 调试包验证，发行申请和审核另行处理 |
 
 依据为华为[文件授权持久化](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/file-persistpermission)、[受限开放权限](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/restricted-permissions)、[保存用户文件](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/save-user-file)与 [fileShare 接口](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-fileshare)。本次没有提交权限申请。
 
 [选择器](../entry/src/main/ets/platform/Files.ets)无法持久化时会提示本次会话有效。[恢复流程](../../crates/winc-app/src/ohos/recovery.rs)复核 URI、路径和文件类型。授权失效时跳过原文件，已保存的草稿以未命名文档打开。按 `Ctrl+Shift+Alt+Backspace` 并确认后，应用关闭已保存文件、清除工作区授权，保留未命名草稿。仍有修改的已命名文件须先保存或明确放弃。系统撤销失败的 URI 只用于重试，直至确认成功、系统报告未持久化，或用户再次选择它。
+
+## Git、SSH 和终端
+
+本地克隆前在系统选择器选择目标父目录。打开关联工作树时，应用还会检查 `.git` 文件指向的工作树元数据和 `commondir`，目录不在授权范围内时拒绝操作。显式选择的 SSH 私钥在使用前复核路径，撤销访问时清除该选择并取消相关连接。远程工作区通过已认证的远端服务访问。
+
+撤销前需要关闭本机终端。切换本地项目时，已有终端按桌面流程处理，有运行中任务时按设置确认。应用对文件树、Git 目标和所选密钥的检查只约束这些入口。外部 Git、Hook、SSH 配置和用户在终端输入的命令仍按操作系统实际授予的权限运行。撤销选择器记录不会移除签名权限，也不会终止已经独立运行的外部命令。
 
 ## 启动和撤销实测
 
@@ -45,6 +51,8 @@ cargo test --locked -p winc-backend --lib fs::save
 cargo test --locked -p winc-app --features embedded --lib ohos::
 ```
 
-## 真机待验收
+## 真机验收范围
 
-独立测试包在模拟器中还可以访问从未选择的对照文件，`checkPersistentPermission` 在持久化和撤销后均返回 `false`。现有测试能验证应用限制访问路径和恢复记录的行为。系统实际隔离能力需用签名包在真机复测。分别检查未选择路径、授权子目录、撤销后重新打开、设备重启及卸载重装，并复测目标文件系统的替换与断电恢复。
+HAD-W32 上通过系统选择器新建并授权克隆父目录，在子目录内完成写入。同版本覆盖后恢复了仓库、标签和文件内容。清理时，本机终端能删除测试子目录，删除所选的父目录返回 `Operation not permitted`，系统文件选择器可以删除这个空目录。此行为只代表本次系统与签名组合。
+
+独立测试包在模拟器中还可以访问从未选择的对照文件，`checkPersistentPermission` 在持久化和撤销后均返回 `false`。现有测试能验证应用限制访问路径和恢复记录的行为。真机仍需分别检查未选择路径、授权子目录、撤销后重新打开、设备重启及卸载重装，并复测目标文件系统的替换与断电恢复。

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Winc · Git 与 SSH 工作区对照</title>
+<style>
+:root{font:15px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#17263c;background:#f6f8fb;--blue:#214eb3;--muted:#54657b;--line:#dbe2ed;--green:#08786c}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:1720px;margin:auto;padding:24px clamp(16px,3.25vw,52px) 32px}
+button,a,input{font:inherit}
+button{cursor:pointer;border:1px solid transparent;background:none;color:inherit;border-radius:8px;padding:7px 13px}
+button:hover{background:#e7edf8}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #83a3f8;outline-offset:3px}
+a{color:var(--blue);text-underline-offset:4px}
+header,nav,.row,.bar,figcaption,footer,.pages,.toggle{display:flex;align-items:center;gap:12px}
+header,.bar,figcaption,footer{justify-content:space-between}
+header,.bar,footer{flex-wrap:wrap}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(24px,2vw,34px);font-weight:680;letter-spacing:-.03em;line-height:1.3}
+h2{font-size:20px;font-weight:650}
+.logo{background:#2449a1;display:grid;place-items:center;border-radius:12px;width:44px;height:44px;color:white;font-size:26px;font-weight:750;letter-spacing:-.06em}
+.info,footer,figcaption small, .progress{color:var(--muted);font-size:13px}
+.info{margin-top:4px}
+.pass{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:620;color:var(--green)}
+.pass:before{display:inline-block;content:"";width:8px;height:8px;background:currentColor;border-radius:50%}
+nav{gap:5px;flex-wrap:wrap}
+#groups{margin-top:24px;border-bottom:1px solid var(--line);gap:clamp(9px,2vw,28px)}
+#groups button{border-radius:0;padding:9px 0;border-bottom:3px solid transparent;color:var(--muted);font-size:15px;font-weight:600}
+#groups button:hover{background:none;color:var(--blue)}
+#groups .current{color:var(--blue);border-bottom-color:var(--blue)}
+#steps{padding:14px 0 17px;gap:7px}
+#steps button{background:white;border-color:var(--line);font-size:14px;padding:6px 13px}
+#steps button:hover{border-color:var(--blue)}
+#steps .current{background:#214eb3;color:#fff;border-color:var(--blue)}
+.bar{min-height:38px}
+.toggle{font-size:13px;border:1px solid var(--line);border-radius:9px;gap:0;background:#eaf0f8;padding:3px}
+.toggle button{padding:3px 12px;border-radius:6px}
+.toggle button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #2946651f;color:#163b89}
+#detail{color:#455871;min-height:1.55em;margin:4px 0 16px}
+#panes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;position:relative}
+figure{background:white;min-width:0;border:1px solid var(--line);border-radius:13px;overflow:hidden;box-shadow:0 3px 8px #32405708}
+figcaption{padding:11px 15px;border-bottom:1px solid var(--line);font-weight:630;flex-wrap:wrap;gap:4px 10px}
+figcaption span{color:var(--blue)}
+#ohos figcaption span{color:var(--green)}
+figcaption small{font-weight:450;font-variant-numeric:tabular-nums}
+figure a{display:block;background:#eef2f8;cursor:zoom-in}
+img{display:block;width:100%;height:auto}
+#panes.slide{display:block;width:min(100%,1060px);margin:auto;--divide:50%}
+.slide figure{border:0;box-shadow:none}
+.slide #ohos{position:absolute;inset:0;clip-path:inset(0 0 0 var(--divide));background:#eef2f8}
+.slide #ohos figcaption{justify-content:flex-end}
+.slide figcaption small{display:none}
+#divider{display:none}
+.slide #divider{display:block;position:absolute;top:0;bottom:0;left:var(--divide);width:2px;background:#2868cf;pointer-events:none}
+.slide #divider:after{content:"↔";position:absolute;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:42px;height:42px;background:#214eb3;border-radius:50%;font-size:25px;color:white;box-shadow:0 0 0 3px #fffd}
+#slider{display:none}
+.slide #slider{appearance:none;display:block;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0;touch-action:pan-y}
+.slide:focus-within{outline:2px solid var(--blue);outline-offset:3px}
+.pages{justify-content:center;margin:19px 0;gap:15px}
+.pages button{background:white;border:1px solid var(--line);padding:6px 15px}
+.pages button:hover{color:var(--blue);border-color:currentColor}
+.progress{min-width:63px;text-align:center;font-variant-numeric:tabular-nums}
+footer{padding-top:15px;border-top:1px solid var(--line);align-items:baseline}
+footer p{max-width:76ch}
+footer .row{flex-wrap:wrap}
+@media(max-width:760px){main{padding-top:15px}#panes{grid-template-columns:1fr}#groups{gap:13px;margin-top:14px}#groups button{font-size:14px}#steps button{padding:5px 9px}header .pass{display:none}.logo{display:none}.info{font-size:12px}figcaption{font-size:14px}#detail{font-size:14px}.pages{margin:14px 0}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="row"><div class="logo" aria-hidden="true">W</div>
+ <div><h1>Git 与 SSH 工作区对照</h1><p class="info">Winc 0.4.0 · 鸿蒙 PC 主包 10 · 2026 年 12 月 30 日</p></div></div>
+ <span class="pass">真机调试包与 Mac 版均通过</span>
+</header>
+<nav id="groups" aria-label="测试阶段"></nav>
+<nav id="steps" aria-label="操作步骤"></nav>
+<div class="bar">
+ <h2 id="title"></h2>
+ <div class="toggle" role="group" aria-label="对照方式"><button id="pair" aria-pressed="true">并排</button><button id="slide" aria-pressed="false">滑动</button></div>
+</div>
+<p id="detail" aria-live="polite"></p>
+<div id="panes">
+ <figure id="mac">
+  <figcaption><span>macOS · Winc 0.4.0</span><small>Apple Silicon　1280 × 820</small></figcaption>
+  <a target="_blank" rel="noopener"><img alt=""></a>
+ </figure>
+ <figure id="ohos">
+  <figcaption><span>鸿蒙 PC · HAD-W32</span><small>API 26　2090 × 1324</small></figcaption>
+  <a target="_blank" rel="noopener"><img alt=""></a>
+ </figure>
+ <div id="divider" aria-hidden="true"></div>
+ <input id="slider" type="range" aria-label="调整两端截图的分隔位置" value="50" min="0" max="100">
+</div>
+<div class="pages"><button id="back">← 上一步</button><span class="progress" id="progress"></span><button id="next">下一步 →</button></div>
+<footer>
+ <p>两端使用相同的初始提交和独立测试仓库。按左右方向键切换步骤。滑动模式按等宽比例显示，窗口、字体及键位有差异。发布签名尚未验证。</p>
+ <div class="row"><a id="macSource" target="_blank" rel="noopener">Mac 原图</a><a id="ohosSource" target="_blank" rel="noopener">鸿蒙原图</a><a href="git-ssh.md">验收记录</a></div>
+</footer>
+</main>
+<script>
+const stages = ['克隆与编辑','提交与同步','SSH 工作区','断线恢复'];
+const steps = [
+ [0,'03-start','启动页','打开工作区入口','鸿蒙新装后直接显示克隆和 SSH 入口。Mac 对照实例在首次启动时开启了这两个模块。'],
+ [0,'04-clone','克隆','从 SSH 地址克隆','两端都填写测试仓库的 SSH 地址。鸿蒙通过系统文件选择器授权目标父目录。'],
+ [0,'05-cloned','文件树','核对克隆内容','两端均从 main 的 9559ee0 开始，文件树中有 remote.txt 和 中文文件.txt。'],
+ [0,'07-local-change','本地修改','编辑并保存中文文件','在原文前插入 WINC-LOCAL- 后保存，Git 面板显示一个修改文件，增加和删除各一行。'],
+ [0,'08-local-diff','双栏差异','比较工作区与 HEAD','两端左侧为原文，右侧为 WINC-LOCAL-原文。标签、勾选状态、行内差异和提交区域共用桌面视图。'],
+ [1,'25-commit-edit','提交表单','选择一个文件提交','两端使用测试身份和相同的提交信息 Winc UI save。Mac 使用新克隆，鸿蒙沿用前一阶段的克隆。'],
+ [1,'26-committed','已提交','检查本地领先状态','提交后工作区干净，本地领先上游一个提交。两端的提交时间不同，生成的提交号也不同。'],
+ [1,'27-push','推送','确认目标分支和提交','只向隔离的测试裸库推送。Mac 使用测试密钥，鸿蒙使用密码，获取与推送分别出现认证提示。'],
+ [1,'28-pushed','已同步','核对推送结果','本地分支、origin/main 和各自的裸库一致。Mac 为 7bc45b1，鸿蒙为 948786a，文件摘要相同。'],
+ [1,'30-behind','获取','只更新远程跟踪分支','另一份克隆新增一行并推送。执行获取后，两个 Git 面板都显示落后一个提交，编辑器仍显示原来的一行。'],
+ [1,'31-pull','拉取','检查已打开的文件','拉取后编辑器自动显示第二行 WINC-PULL-新行。两端文件 SHA-256 一致，仓库完整性检查通过。'],
+ [1,'32-history','日志','查看分支和提交历史','日志依次显示 Winc peer update、Winc UI save 和 Winc SSH fixture。两个仓库的提交关系相同。'],
+ [1,'34-commit-diff','历史差异','从历史提交打开文件差异','选中 Winc UI save 并打开 remote.txt，可以查看相对父提交的单行改动。'],
+ [2,'12-picker','远端目录','选择远端工作区','通过已认证的 SSH 连接列出目录，选择远端的 workspace。两端服务程序与各自客户端版本配套。'],
+ [2,'14-remote','远端文件','在 SSH 工作区打开文件','项目名带有 SSH 标志。远端独立工作区保持在 9559ee0，打开 remote.txt 读到原文。'],
+ [2,'16-remote-diff','远端差异','检查远端保存结果','保存 WINC-UI-原文 后，远端 Git 显示增加和删除各一行，服务端读取结果与视图一致。'],
+ [2,'17-remote-terminal','远端终端','核对伪终端、提交和文件','两端均通过 test -t 0，读到 9559ee0、M remote.txt 和 WINC-UI-原文。鸿蒙复用已连接的 winc-server。'],
+ [3,'18-remote-draft','未保存','在远端文件加入草稿','输入 DRAFT- 前缀并保留未保存状态。断开测试连接前，服务端文件不含这段前缀。'],
+ [3,'19-offline-save','离线保存','连接断开后尝试保存','两端提示保存失败、Git 不可用和配置读取失败。未保存标记仍在，服务端内容没有变化。'],
+ [3,'20-reconnect','重连','重连后核对草稿','选择最近的远端工作区。服务端复用已部署的程序，编辑器保留草稿，远程文件等待手动保存。'],
+ [3,'21-save-retry','重新保存','将草稿写入远端','再次保存后，服务端读到 DRAFT-WINC-UI-原文，标签上的未保存标记消失。'],
+ [3,'22-restored','撤销','撤销前缀并保存','两端都恢复到 WINC-UI-原文。服务端独立读取文件，再次核对 Git 状态。']
+];
+const $ = id => document.getElementById(id);
+const base = 'images/git-ssh/';
+const number = n => String(n).padStart(2,'0');
+let active = 0;
+function go(index){
+ const target = steps[(index + steps.length) % steps.length][1];
+ if(location.hash !== '#' + target) location.hash = target;
+}
+function menu(id, entries){
+ $(id).replaceChildren(...entries.map(([name,index,chosen]) => {
+   const button = document.createElement('button');
+   button.textContent = name;
+   if(chosen){button.className='current';button.setAttribute('aria-current','step')}
+   button.onclick = () => go(index);
+   return button;
+ }));
+}
+function show(){
+ const key = location.hash.slice(1);
+ active = steps.findIndex(row => row[1]===key);
+ if(active<0) active = steps.findIndex(row => row[1]==='08-local-diff');
+ const [stage,file,,title,detail] = steps[active];
+ menu('groups',stages.map((label,i)=>[label,steps.findIndex(row=>row[0]===i),i===stage]));
+ menu('steps',steps.map((row,i)=>[row[2],i,i===active]).filter(([,i])=>steps[i][0]===stage));
+ $('title').textContent=title;
+ $('detail').textContent=detail;
+ $('progress').textContent=number(active+1)+' / '+steps.length;
+ for(const [id,dir,name] of [['mac','mac','Mac'],['ohos','device','鸿蒙 PC']]){
+   const src=base+dir+'/'+file+'.png';
+   const img=$(id).querySelector('img');
+   img.alt=name+' · '+title;
+   img.src=src;
+   $(id).querySelector('a').href=src;
+   $(id+'Source').href=src;
+ }
+}
+function mode(slide){
+ $('panes').classList.toggle('slide',slide);
+ $('pair').setAttribute('aria-pressed',String(!slide));
+ $('slide').setAttribute('aria-pressed',String(slide));
+}
+$('slider').oninput=event=>$('panes').style.setProperty('--divide',event.target.value+'%');
+$('slide').onclick=()=>mode(true);
+$('pair').onclick=()=>mode(false);
+$('back').onclick=()=>go(active-1);
+$('next').onclick=()=>go(active+1);
+window.addEventListener('hashchange',show);
+window.addEventListener('keydown',e=>{
+ if(e.target===$('slider')||e.altKey||e.ctrlKey||e.metaKey) return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(active+(e.key==='ArrowLeft'?-1:1))}
+});
+show();
+</script>
+</body>
+</html>

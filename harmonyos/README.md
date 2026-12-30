@@ -1,8 +1,8 @@
 # Winc 鸿蒙 PC 适配方案
 
-**整套工作区共用桌面 UI，鸿蒙只接系统接口。** 这条路线已在 MateBook Pro 2in1 模拟器跑通。用本机 Winc 0.4.0 打开相同的源码快照，能逐项对照标签、文件树、查找、搜索结果、跳转和状态栏。当前交付范围为单窗口、单个授权目录下的本地编辑。真机与发布签名另行验收。
+**整套工作区共用桌面 UI，鸿蒙只接系统接口。** 主包 `dev.winc.cpui` 0.4.0（版本号 10）支持单窗口本地编辑、外部 Git、终端和 SSH 远程工作区。MateBook Pro 2in1 模拟器验证了基础编辑，HAD-W32 真机的调试包与本机 Winc 0.4.0 完成了 Git 和 SSH 对照。发行签名仍待验收。
 
-[分阶段任务卡](TASKS.md) · [滑动对照八组画面](acceptance/compare.html) · [Mac 与鸿蒙实测对照](acceptance/project.md) · [文件权限与保存](acceptance/files.md) · [模拟器运行记录](acceptance/runtime.md) · [开发工具验证](acceptance/tools.md)
+[分阶段任务卡](TASKS.md) · [Git 与 SSH 真机验收](acceptance/git-ssh.md) · [真机与 Mac 截图](acceptance/git-ssh.html) · [滑动对照八组画面](acceptance/compare.html) · [Mac 与鸿蒙实测对照](acceptance/project.md) · [文件权限与保存](acceptance/files.md) · [模拟器运行记录](acceptance/runtime.md) · [开发工具验证](acceptance/tools.md)
 
 ## 架构
 
@@ -31,11 +31,18 @@ macOS、Linux、Windows                      HarmonyOS PC
 
 Winc 使用 CPUI 自绘。对照时先统一窗口的逻辑尺寸、缩放换算、字体、键位方案、项目和会话。键位方案决定默认的项目搜索位置，输入法消费按键的顺序会影响快捷键判定，启动时恢复的状态会影响文件树展开和光标位置。这些因素都会改变交给绘制层的内容。相同状态下，先核对布局与命中位置，再检查字形和最终提交的像素。
 
-在仓库根目录执行 `git diff --exit-code 8095a0aee HEAD -- crates/winc-app/src/view.rs crates/winc-app/src/view crates/winc-layout`，可核对本次适配与桌面基线的视图和布局源码。当前版本这三处没有差异。
+标签栏、文件树、搜索、状态栏、Git 面板、SSH 对话框和终端都由同一个 `winc-app` 绘制。克隆表单共用[位置检查与提示](../crates/winc-app/src/view/dialog.rs)，本地目录选择交给系统。基线对照用 `git diff 8095a0aee -- crates/winc-app/src/view crates/winc-layout`。
+
+## Git、终端和远程开发
+
+- 启动页可直接选择「克隆仓库」或「连接到 SSH 主机」。本地仓库可用「打开目录」进入，选择包含 `.git` 的项目。三个模块默认开启。覆盖旧包后若入口缺失，先到「设置 → 模块」检查 Git、终端和远程开发，应用保留配置中已写入的关闭值。
+- [登录环境](../crates/winc-editor/src/tools/shell/environment/harmony.rs)在用户主目录运行交互式登录 zsh。Git 优先按已有的 `git.path` 设置定位，未指定时按 `PATH` 查找。SSH 按名调用 `ssh`。保留绝对路径顺序，末尾补入已存在的 `~/.harmonybrew/bin`、`~/.local/bin`、`~/bin`、`/usr/local/bin`、`/usr/bin`、`/bin`、`/system/bin`。登录环境加载失败时沿用应用环境并补齐目录。终端内临时设置的变量、别名或函数无法保证被新进程继承。
+- [桌面 Git](../crates/winc-app/src/app/git.rs)和[远程工作区](../crates/winc-app/src/app/remote.rs)沿用现有命令、后台任务、认证对话框和服务协议。HAP 随包提供 `winc-askpass` 和 `winc-pty`。Git 与 OpenSSH 由设备提供。SSH 远程终端通过已连接的 `winc-server` 分配伪终端。鸿蒙不建 OpenSSH 控制套接字，独立的 Git 操作可能分别要求认证。
+- 文件选择器控制本地工作区、克隆位置和显式选择的密钥。权限范围及外部程序的访问边界见[文件授权](acceptance/files.md)。
 
 ## 运行
 
-已验证的环境为 macOS ARM64、Rust 1.99.1、DevEco CLI 1.3.14-alpha、HarmonyOS SDK 26.0.1 和 HarmonyOS 7.0 API 26 的 ARM64 2in1 模拟器。工程的目标及最低兼容版本均为 26.0.0。以下命令在仓库根目录执行，设备序列号以本机列表为准。
+开发主机为 macOS ARM64，使用 Rust 1.99.1、DevEco CLI 1.3.14-alpha、HarmonyOS SDK 26.0.1。工程目标及最低兼容版本均为 API 26，支持 ARM64 2in1。以下为模拟器步骤，设备序列号以本机为准。
 
 ```sh
 rustup target add aarch64-unknown-linux-ohos
@@ -48,7 +55,12 @@ devecocli check arkts
 devecocli run --device 127.0.0.1:15533
 ```
 
-[CMake](entry/src/main/cpp/CMakeLists.txt) 调用 Cargo 构建静态库并链接进 `libentry.so`。包名为 `dev.winc.cpui`。调试包由 `devecocli run` 构建，Release 包使用 `devecocli build --build-mode release`。两者写入相同的 `entry/build/default/outputs/default/entry-default-unsigned.hap`，同时保留时需分别复制。模拟器可使用未签名包。请用测试副本验证保存和文件树操作，删除文件会在确认后永久删除。
+[Hvigor](entry/hvigorfile.ts) 在 PreBuild 前运行 Cargo，生成两个辅助程序和 `libwinc_ohos.a`。[CMake](entry/src/main/cpp/CMakeLists.txt) 负责链接 `libentry.so`。自定义 SDK 时将 `OHOS_SDK_ROOT` 指向含 `native/llvm` 的目录。
+
+- 默认构建调用 `cargo run --locked -p xtask -- server`，用 rustup 准备当前构建机支持的远端目标。首次构建需要下载目标标准库。离线打包可设置 `WINC_SERVER_DIR`，指向与客户端协议一致、含 `winc-server-系统-架构` 文件的可信目录。
+- 采用桌面发布下载方式时，同时提供 `WINC_REMOTE_SERVERS` 清单与 `WINC_UPDATE_CHANNELS` 下载通道。清单优先，首次连接按需下载并校验大小及 SHA-256。
+- 调试包使用 `devecocli build`，发布构建使用 `devecocli build --build-mode release`。输出目录为 `entry/build/default/outputs/default/`，不同构建模式会覆盖同名产物。真机需要包含对应设备和受限权限的调试签名。Release 构建配调试签名时，实测无法启动随包程序。发行包需要单独验证。
+- 用测试副本验证文件操作，删除文件会在确认后永久删除。
 
 默认使用桌面 Winc 的 IntelliJ IDEA 键位。未打开项目时，点开始页的「打开文件」或「打开目录」。已经打开项目时，可以用命令面板搜索「打开」「打开目录」或「另存为」。系统选择器由鸿蒙提供。设置里的「快捷键」可以切换方案。
 
@@ -60,7 +72,7 @@ devecocli run --device 127.0.0.1:15533
 | 快速打开、当前文件查找、项目搜索 | `Ctrl+Shift+N`、`Ctrl+F`、`Ctrl+Shift+F` | `Ctrl+P`、`Ctrl+F`、`Ctrl+Shift+F` |
 | 格式化 JSON、撤销 | `Ctrl+Alt+L`、`Ctrl+Z` | `Ctrl+Shift+I`、`Ctrl+Z` |
 
-鸿蒙的文件授权可以用 `Ctrl+Shift+Alt+Backspace` 撤销，确认后关闭已保存文件，保留未命名草稿。Git、LSP、终端、SSH、插件、调试和自动更新暂未在主包开放。Mac 版通过 `PATH` 或 `git.path` 查找[本机 Git](../crates/winc-editor/src/git/locate.rs)，模拟器中不能假设已安装这些工具。
+关闭本机终端并处理未保存文件后，可按 `Ctrl+Shift+Alt+Backspace` 撤销本机授权。远程会话独立管理。LSP、插件、调试器和自动更新尚未开放。终端中 Git 的交互式提交沿用用户自己的编辑器，鸿蒙没有桌面版 `winc --wait` 入口。
 
 ## 工作量判断
 
@@ -72,4 +84,4 @@ devecocli run --device 127.0.0.1:15533
 | 共享工作区与本地编辑可用 | 10～20 人日 | 输入法、命令分发、文件授权、保存恢复 |
 | 本地编辑试用版 | 25～45 人日 | 多机型验证、焦点与缩放、异常恢复、性能与签名 |
 
-独立工具移植、平台审批等待和第三方服务联调另计。下一步优先完成真机权限和数据安全验收，再决定是否需要更高权限与外部工具。
+估算不含工具移植、审批及第三方服务联调。发行签名、设备重启后的授权、更多机型和真机长时间性能仍需单独验收。

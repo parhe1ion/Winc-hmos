@@ -1,14 +1,16 @@
-# OH-13、OH-14 开发工具验证
+# OH-13、OH-14 模拟器独立工具验证
 
-2026-12-29 使用 macOS ARM64 做对照，在 MateBook Pro 2in1 模拟器（HarmonyOS 7.0、API 26、ARM64）运行独立调试包 `dev.winc.probes`。验证范围是工具进程、协议和 Winc 内核。主编辑器的菜单、界面、发行签名和真机权限各自需要验收。
+版本 10 主包通过外部 Git、OpenSSH 和桌面工作区实现开发功能。当前结果见[真机和 Mac 对照](git-ssh.md)。下文仅记录独立验证包。
 
-**技术路线**　保留 Winc 的编辑、进程管理和消息协议。随包工具使用绝对路径。Git 状态和差异用进程内库，SSH 把加密通道接到现有远程文件协议。模拟器应用按名称启动 `git`、`ssh`、`sh` 均返回 `ENOENT`，直接启动 `/bin/sh` 可用。macOS 对照环境四者都可启动。
+2026-12-29 使用 macOS ARM64 做对照，在 MateBook Pro 2in1 模拟器（HarmonyOS 7.0、API 26、ARM64）运行独立调试包 `dev.winc.probes`。验证范围是工具进程、协议和 Winc 内核。
+
+**独立包的技术路线**　保留 Winc 的编辑、进程管理和消息协议。随包工具使用绝对路径。Git 状态和差异用进程内库，SSH 把加密通道接到现有远程文件协议。模拟器应用按名称启动 `git`、`ssh`、`sh` 均返回 `ENOENT`，直接启动 `/bin/sh` 可用。macOS 对照环境四者都可启动。
 
 ## 在 Mac 上查看 Git
 
 本机安装的 Winc 0.4.0 包含 `winc`、`winc-pty`，通过 [`git.path` 或 `PATH`](../../crates/winc-editor/src/git/locate.rs) 查找 Git。此次使用的是 Apple Git 2.54.0。先在「设置 → 模块」启用 Git，再打开真实仓库。使用 [VS Code 键位](../../crates/winc-keymap/src/presets.rs)时，按 `Control+Shift+G` 打开 Git 侧栏。默认 IDEA 键位下，`⌘0` 聚焦改动列表，`⌘9` 显示日志。
 
-[工作区对照](project.md)使用 `git archive` 导出的快照，目录不含 `.git`。在真实仓库中验证时，[Mac Git 侧栏](images/mac-git.png)能看到 `feature/harmonyos-pc` 和任务卡提交历史。鸿蒙主包未开启 Git 模块，下表的 Git 结果来自独立测试包。
+[工作区对照](project.md)使用 `git archive` 导出的快照，目录不含 `.git`。在真实仓库中验证时，[Mac Git 侧栏](images/mac-git.png)能看到 `feature/harmonyos-pc` 和任务卡提交历史。下表记录独立测试包的结果。
 
 ## 开发与验收结果
 
