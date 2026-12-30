@@ -1367,12 +1367,20 @@ fn draw_location(
     empty: bool,
 ) {
     let p = &*app.palette;
-    field_box(app, frame, rect, p.editor_bg, false, false);
+    let problem = plan
+        .problem
+        .as_ref()
+        .filter(|_| plan.problem_in == Some(DialogPart::Change));
+    field_box(app, frame, rect, p.editor_bg, false, problem.is_some());
     let x = rect.x + DIALOG_FIELD_INSET;
     let area = Rect::new(x, rect.y, (change.x - 8.0 - x).max(0.0), rect.h);
     let size = app.fonts.ui;
-    match &plan.dir {
-        Some(dir) if empty => {
+    match (problem, &plan.dir) {
+        (Some(problem), _) => {
+            let text = ellipsize(frame, problem, app.fonts.ui_small, area.w);
+            ui_text_small(frame, app, area.x, rect, &text, p.error, area);
+        }
+        (_, Some(dir)) if empty => {
             let parent = dir.parent().unwrap_or(dir);
             let head = crate::app::git::worktree::worktree_location_prefix(parent);
             let tail = t!("common-dialog-branch-name");
@@ -1381,13 +1389,24 @@ fn draw_location(
             let end = ui_text(frame, app, area.x, rect, &head, p.text_muted, area);
             ui_text(frame, app, end, rect, tail, p.text_dim, area);
         }
-        Some(dir) => {
+        (_, Some(dir)) => {
             let text = crate::app::git::worktree::worktree_display_path(dir, None);
             let text = ellipsize(frame, &text, size, area.w);
             ui_text(frame, app, area.x, rect, &text, p.text_muted, area);
         }
-        None => {
-            ui_text(frame, app, area.x, rect, "—", p.text_dim, area);
+        (_, None) => {
+            let text = if app.is_embedded()
+                && app
+                    .overlays
+                    .form_dialog
+                    .as_ref()
+                    .is_some_and(|d| matches!(d.kind, FormKind::Clone(_)))
+            {
+                t!("settings-plugin-input-choose-folder")
+            } else {
+                "—"
+            };
+            ui_text(frame, app, area.x, rect, text, p.text_dim, area);
         }
     }
 

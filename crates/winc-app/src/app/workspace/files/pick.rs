@@ -130,9 +130,15 @@ impl Pick {
     }
 
     /// 是否选目录；其余的选文件或保存的位置。
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(any(feature = "embedded", all(unix, not(target_os = "macos"))))]
     pub(in crate::app) fn chooses_folder(&self) -> bool {
         self.mode() == PickMode::OpenFolder
+    }
+
+    /// 只有另存为面板能返回尚不存在的文件。
+    #[cfg(feature = "embedded")]
+    pub(in crate::app) fn saves_file(&self) -> bool {
+        self.mode() == PickMode::SaveFile
     }
 
     /// 是否选一个文件或项目文件直接打开。

@@ -19,7 +19,19 @@ impl App {
         let Some(root) = self.editor.root().map(Path::to_path_buf) else {
             return;
         };
-        self.git_operate_in(root, t!("git-op-init").into(), |git, dir| {
+        let check = self.tree_path_check();
+        let repository = self.repository_check();
+        let restricted = self.is_embedded() && !winc_backend::is_remote(&root);
+        self.git_operate_in(root, t!("git-op-init").into(), move |git, dir| {
+            if restricted {
+                check(dir).map_err(|e| e.to_string())?;
+                // 已有 .git 时 init 会重新初始化其中指向的仓库。
+                if !winc_backend::fs::symlink_metadata(dir.join(".git"))
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    repository(dir).map_err(|e| e.to_string())?;
+                }
+            }
             let summary = git.init(dir)?;
             // 新仓库顺带生成一份 `.gitignore`（已有时不动）：构建产物不会一上来就全是未跟踪的
             // 文件。写不成不算初始化失败。

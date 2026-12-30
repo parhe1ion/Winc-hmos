@@ -49,7 +49,7 @@ impl App {
     /// 规则登记，读到不同的内容时再次登记（见 [`Self::poll_remote_projects`]）。
     pub(in crate::app) fn register_exclude(&mut self, root: &Path) -> bool {
         // 单目录授权的规则随工作区传递，不读取其他目录，也不写入进程级登记表。
-        if self.restricted_workspace() {
+        if self.restricted_path(root) {
             return self
                 .editor
                 .workspace

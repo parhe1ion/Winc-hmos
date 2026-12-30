@@ -862,7 +862,7 @@ impl App {
         }
         // 其他仓库里的文件变了：重新读取这些仓库的状态，文件树里的标记随之更新。
         let refs = rescan || (git && !git_index_only);
-        if self.window.handle.is_none() {
+        if !self.has_ui() {
             if refs {
                 self.update_log_ref_trees(&others);
             }
@@ -908,7 +908,7 @@ impl App {
 
     /// 安排一次合并节流后的后台刷新；无窗口环境（单元测试）直接同步触发，避免测试等待定时器。
     pub(super) fn schedule_git_refresh(&mut self) {
-        if self.window.handle.is_none() {
+        if !self.has_ui() {
             self.git_refresh_status();
             return;
         }
@@ -956,7 +956,7 @@ impl App {
         self.spawn_git(UserEvent::GitStatus, move |tool| {
             let usable = |git: Git| git.reaches(&root).then_some(git);
             let tool = tool.and_then(|git| usable(git).ok_or(Unavailable::NotInstalled));
-            let missing = tool.is_err();
+            let missing = matches!(&tool, Err(e) if *e != Unavailable::RepositoryAccess);
             let (status, refs) = match &tool {
                 Err(e) => (Err(e.to_string()), None),
                 Ok(git) => {
@@ -1045,12 +1045,24 @@ impl App {
     fn git_resolver(&self) -> impl FnOnce() -> Result<Git, Unavailable> + Send + use<> {
         let (tool, shell) = (self.git.tool.clone(), self.format.formatter.shell().clone());
         let program = self.config.git_path.clone();
+        // 后台任务执行时，工作树的 gitdir 或 commondir 可能已经换了位置。
+        let active = self
+            .git
+            .root
+            .as_ref()
+            .filter(|path| self.is_embedded() && !winc_backend::is_remote(path))
+            .map(|path| (path.clone(), self.repository_check()));
         // 共用的 `git` 只在这里取得：是否信任所有仓库、是否借用本机的提交者身份由各副本共用。
         let trust_all = self.config.git_trust_all_repositories == Some(true);
         let identity = self.config.remote_git_identity == Some(true);
         #[inline(never)]
         move || {
             let git = tool.resolve(&shell, program.as_deref())?;
+            if let Some((path, check)) = active
+                && check(&path).is_err()
+            {
+                return Err(Unavailable::RepositoryAccess);
+            }
             git.trust_all(trust_all);
             git.borrow_identity(identity);
             Ok(git)
@@ -1213,7 +1225,7 @@ impl App {
                         self.git.commit.history.outdate();
                     } else if refs_moved {
                         // 仅其他分支/标签变动（如后台 Agent 提交）：合并短时间内的连续变动再重拉日志。
-                        if self.window.handle.is_none() {
+                        if !self.has_ui() {
                             self.reload_logs();
                         } else if self.git.log_reload_due.is_none() {
                             self.git.log_reload_due = Some(Instant::now() + LOG_RELOAD_COALESCE);

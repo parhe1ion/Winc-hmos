@@ -633,7 +633,7 @@ impl App {
                 self.search_dialog
                     .engine
                     .start_project(root, rules, &query, dirty, wake);
-            } else if self.is_embedded() {
+            } else if self.restricted_path(root) {
                 self.search_dialog.engine.clear();
             } else {
                 self.search_dialog.engine.start(root, &query, dirty, wake);

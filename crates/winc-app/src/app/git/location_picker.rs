@@ -459,6 +459,7 @@ impl App {
         // 其他仓库的增删行数只在提交视图列出这些仓库时用到；位置选择器也读这些状态，但不显示。
         let count_lines = self.git_line_counts_shown() && self.commit_shows_others();
         let proxy = self.link.proxy.clone();
+        let check = self.repository_check();
         self.spawn_git(UserEvent::GitStatus, move |tool| {
             let Ok(git) = tool else {
                 *queue.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -496,6 +497,9 @@ impl App {
                     };
                     root
                 };
+                if check(&root).is_err() {
+                    continue;
+                }
                 let trees = git.worktrees(&root, &cancel).unwrap_or_default();
                 let mut paths: Vec<PathBuf> = if trees.is_empty() {
                     vec![root.clone()]
@@ -547,7 +551,10 @@ impl App {
                     if cancel.is_cancelled() {
                         return;
                     }
-                    if let Ok(mut status) = git.status(&path, &cancel) {
+                    // 其他工作树可能位于选择器授权目录外。
+                    if check(&path).is_ok()
+                        && let Ok(mut status) = git.status(&path, &cancel)
+                    {
                         // 当前仓库的行数另行统计（见 `line_counts` 模块），这里只统计其他位置。
                         if count_lines && current.as_ref() != Some(&path) {
                             status.line_counts = git.line_counts(&path, &status, &cache, &cancel);

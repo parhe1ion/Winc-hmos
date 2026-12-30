@@ -393,10 +393,9 @@ impl App {
         origin: Option<OpenOrigin>,
     ) {
         #[cfg(feature = "embedded")]
-        if self
-            .host
-            .as_ref()
-            .is_some_and(|host| !host.permits(path, new))
+        if let Some(host) = &self.host
+            && !winc_backend::is_remote(path)
+            && !host.permits(path, new)
         {
             self.notify(NoticeKind::Error, t!("workspace-file-authorization"));
             return;

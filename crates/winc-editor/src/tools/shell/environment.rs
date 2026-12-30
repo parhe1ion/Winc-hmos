@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use super::process;
 
+mod harmony;
+
 /// 环境变量列表，元素为（名字，值）。
 pub(super) type Vars = Vec<(OsString, OsString)>;
 
@@ -39,11 +41,15 @@ pub(super) fn resolve() -> Vars {
         return local();
     }
 
+    if cfg!(target_env = "ohos") {
+        return harmony::resolve(local());
+    }
+
     let shell = std::env::var_os("SHELL")
         .filter(|s| !s.is_empty())
         .or_else(account_shell)
         .unwrap_or_else(|| OsString::from("/bin/sh"));
-    match login_shell(&shell, SHELL_TIMEOUT) {
+    match login_shell(Command::new(shell), SHELL_TIMEOUT) {
         Ok(vars) => vars,
         Err(e) => {
             eprintln!("winc: 无法取得登录 shell 的环境（{e}），外部程序按默认的 PATH 找");
@@ -156,14 +162,13 @@ fn append_windows_path(path: &mut OsString, dir: &Path) {
     }
 }
 
-/// 运行交互式登录 shell `shell` 打印环境，最多等待 `timeout`，返回解析后的环境变量。
+/// 以交互式登录模式运行 shell 并打印环境，最多等待 `timeout`，返回解析后的环境变量。
 ///
 /// # Errors
 ///
 /// shell 无法运行、超时，或输出中没有可用的环境（见 `parse`）时，返回错误说明。
-fn login_shell(shell: &OsStr, timeout: Duration) -> Result<Vars, String> {
+fn login_shell(mut command: Command, timeout: Duration) -> Result<Vars, String> {
     let script = print_script();
-    let mut command = Command::new(shell);
     command
         .args(["-i", "-l", "-c", &script])
         .env("WINC_RESOLVING_ENVIRONMENT", "1")

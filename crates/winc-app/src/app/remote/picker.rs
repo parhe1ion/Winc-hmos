@@ -1231,7 +1231,7 @@ impl App {
         list.containers
             .insert(key.clone(), ContainerListing::Loading);
         if let Some(host) = &key {
-            winc_backend::remote::set_identity(host, self.state.remote_key(host.as_str()));
+            self.register_ssh_identity(host);
         }
         let results = Arc::clone(&self.remote.listed.containers);
         let shell = self.format.formatter.shell().clone();

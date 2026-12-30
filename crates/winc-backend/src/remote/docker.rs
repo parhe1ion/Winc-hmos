@@ -1,30 +1,15 @@
 //! Docker 容器连接与发现：列出本机或远端 `ssh` 主机上运行中的容器，并通过 `docker exec`
 //! 在容器内启动 `winc-server` 引导脚本。
 
-use std::ffi::OsString;
 use std::io;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use super::{Exec, Ssh, hide_console, quote, ssh};
+use super::{Exec, Ssh, login_command, quote, ssh};
 use crate::Target;
 
 /// 经已建立的 `winc-server` 连接列出远端容器的最长等待时间。
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// 环境变量列表，元素为（名字，值）。
-type Vars = Arc<Vec<(OsString, OsString)>>;
-
-/// 用户登录 shell 的环境，见 [`set_docker_environment`]。
-static ENVIRONMENT: RwLock<Option<Vars>> = RwLock::new(None);
-
-/// 记下用户登录 shell 的环境，此后启动的本机 `docker` 使用它。
-///
-/// 从图形界面启动的应用只有系统给出的 `PATH`，其中没有 Docker 命令行程序所在的目录。
-pub fn set_docker_environment(vars: Vars) {
-    *ENVIRONMENT.write().unwrap_or_else(PoisonError::into_inner) = Some(vars);
-}
 
 /// 一个正在运行的 Docker 容器。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,7 +58,7 @@ pub fn list_containers(host: Option<&Target>, options: Ssh) -> io::Result<Vec<Co
             cmd
         }
         None => {
-            let mut cmd = docker_program();
+            let mut cmd = login_command("docker");
             cmd.args(["ps", "--format", FORMAT]);
             cmd
         }
@@ -113,22 +98,11 @@ pub(super) fn deploy_command(
             command
         }
         None => {
-            let mut command = docker_program();
+            let mut command = login_command("docker");
             command.args(["exec", "-i", container]).args(words);
             command
         }
     }
-}
-
-/// 使用登录 shell 的环境启动本机 `docker`，Windows 上不弹出控制台窗口。
-fn docker_program() -> Command {
-    let mut command = Command::new("docker");
-    let vars = ENVIRONMENT.read().unwrap_or_else(PoisonError::into_inner);
-    if let Some(vars) = &*vars {
-        command.env_clear().envs(vars.iter().map(|(k, v)| (k, v)));
-    }
-    hide_console(&mut command);
-    command
 }
 
 /// 解析 `docker ps --format "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}"` 的输出。

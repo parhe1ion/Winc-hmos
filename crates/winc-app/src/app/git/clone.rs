@@ -38,6 +38,8 @@ pub(crate) enum CloneTarget {
     Occupied,
     /// 存放的位置不存在。
     NoParent,
+    /// 本机授权目录或其中的目标已被替换为链接。
+    Denied,
 }
 
 /// 检查目录 `dir` 能否用于克隆；会访问磁盘或网络，应在后台线程调用。
@@ -89,6 +91,12 @@ impl App {
             return (None, None);
         };
         let parent = (dialog.folder.clone()).or_else(|| self.default_clone_parent());
+        // 桌面端默认使用当前项目的上级目录或主目录。系统选择器的授权只覆盖所选目录及其后代。
+        #[cfg(feature = "embedded")]
+        let parent = parent.filter(|path| {
+            winc_backend::is_remote(path)
+                || self.host.as_ref().is_none_or(|h| h.covers_folder(path))
+        });
         // 空窗口的系统选择器返回 UNC 路径。检查、克隆和打开都须使用同一发行版的虚拟路径。
         // 发行版的名字不能用作连接目标时仍用原路径。
         let parent = parent.map(|path| {
@@ -128,7 +136,7 @@ impl App {
         let checked = (form.checked.as_ref())
             .filter(|(at, _)| dir.as_ref() == Some(at))
             .map(|&(_, target)| target);
-        // 与目录名有关的原因写在名称一栏，在那里修改；其余写在地址一栏。
+        // 每项错误显示在需要修改的位置。第一次选目录前只禁用克隆按钮。
         let name = Some(DialogPart::Second);
         let (problem, problem_in) = if url.is_empty() {
             (None, None)
@@ -136,6 +144,10 @@ impl App {
             (Some(t!("git-clone-invalid-url")), None)
         } else if !typed.is_empty() && !valid_dir_name(typed) {
             (Some(t!("git-clone-invalid-name")), name)
+        } else if self.is_embedded() && parent.is_none() && dialog.folder.is_none() {
+            (None, None)
+        } else if self.is_embedded() && (parent.is_none() || checked == Some(CloneTarget::Denied)) {
+            (Some(t!("ohos-folder-expired")), Some(DialogPart::Change))
         } else if parent.is_none() || checked == Some(CloneTarget::NoParent) {
             (Some(t!("git-clone-no-parent")), None)
         } else if checked == Some(CloneTarget::Occupied) {
@@ -181,12 +193,17 @@ impl App {
         }
         form.pending = Some(dir.clone());
         let slot = Arc::clone(&self.git.clone_check);
+        let remote = winc_backend::is_remote(&dir);
+        let allowed = self.git_folder_check(&dir, true);
         let job = move || {
-            let target = check_target(&dir);
+            let target = if allowed() {
+                check_target(&dir)
+            } else {
+                CloneTarget::Denied
+            };
             (slot.lock().unwrap_or_else(PoisonError::into_inner)).push((dir, target));
         };
         // 远端的目录要等待网络，耗时没有上限，不占用线程池。
-        let remote = form.pending.as_deref().is_some_and(winc_backend::is_remote);
         if remote {
             self.spawn_blocking_then(UserEvent::GitStatus, job);
         } else {
@@ -231,7 +248,7 @@ impl App {
         true
     }
 
-    /// 执行克隆，成功后打开新仓库：已打开目录时在新窗口中打开。
+    /// 执行克隆，成功后打开新仓库。嵌入窗口只有当前工作区。
     ///
     /// 总进度写入 [`super::GitState::clone_progress`]，显示在主按钮上；关闭对话框即取消克隆
     /// （[`App::cancel_clone`]）。
@@ -251,7 +268,8 @@ impl App {
         let Some(target) = winc_editor::file_name(&dir).map(|n| n.into_owned()) else {
             return;
         };
-        let new_window = self.editor.root().is_some();
+        let allowed = self.git_folder_check(&dir, true);
+        let new_window = !self.is_embedded() && self.editor.root().is_some();
         let cancel = Cancel::default();
         let report = self.clone_reporter();
         let started = self.git.branch.started;
@@ -260,6 +278,9 @@ impl App {
             parent,
             t!("git-op-clone", name = target.as_str()),
             move |git, parent| {
+                if !allowed() {
+                    return Err(t!("workspace-file-authorization").to_owned());
+                }
                 git.clone_repository(parent, &url, &target, &running, report)
                     .map(|summary| (summary, Then::Open(dir, new_window)))
             },
@@ -297,6 +318,20 @@ impl App {
             d.running.is_some() && matches!(d.kind, FormKind::Clone(_) | FormKind::PluginGit(_))
         }) {
             self.request_redraw();
+        }
+    }
+
+    /// 撤销本机文件授权不影响在远端主机执行的克隆。
+    #[cfg(feature = "embedded")]
+    pub(in crate::app) fn cancel_local_clone(&mut self) {
+        if self.git.branch.cancel.is_some()
+            && !self
+                .clone_target()
+                .0
+                .as_deref()
+                .is_some_and(winc_backend::is_remote)
+        {
+            self.cancel_clone();
         }
     }
 

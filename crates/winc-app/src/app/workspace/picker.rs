@@ -637,9 +637,9 @@ impl App {
         self.overlays.picker.goto = goto;
         let restricted = self.restricted_workspace();
         let typed = match self.editor.root() {
+            Some(root) if winc_backend::is_remote(root) => remote_typed_path(root, &path),
             // 授权工作区只匹配本次索引中的文件，避免探测用户输入的外部路径。
             _ if restricted => None,
-            Some(root) if winc_backend::is_remote(root) => remote_typed_path(root, &path),
             _ => typed_path(&path, home_dir().as_deref()),
         };
         if let Some(file) = typed {
@@ -1058,7 +1058,7 @@ impl App {
             }
             return;
         }
-        if self.is_embedded() || !self.workspace_watch_enabled() {
+        if self.restricted_path(root) || !self.workspace_watch_enabled() {
             return;
         }
         let extra = self.extra_folders();

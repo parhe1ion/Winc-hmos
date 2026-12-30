@@ -686,7 +686,7 @@ impl App {
                     .global
                     .engine
                     .start_project(root, rules, &query, dirty, wake);
-            } else if self.is_embedded() {
+            } else if self.restricted_path(root) {
                 self.panels.global.engine.clear();
             } else {
                 self.panels.global.engine.start(root, &query, dirty, wake);

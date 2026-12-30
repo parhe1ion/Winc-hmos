@@ -6,6 +6,13 @@ use super::channel::uses_connection;
 use super::host_env;
 use crate::app::terminal::python::TermPython;
 
+/// 鸿蒙从已签名的应用安装目录启动终端辅助程序。
+#[cfg(all(target_env = "ohos", feature = "embedded"))]
+pub(super) fn helper_path() -> Option<PathBuf> {
+    crate::ohos::bundled_helper("winc-pty")
+}
+
+#[cfg(not(all(target_env = "ohos", feature = "embedded")))]
 /// 辅助进程的路径：环境变量 `WINC_PTY` 指定的，否则是和主程序放在一起的 `winc-pty`（Windows 上
 /// 是 `winc-pty.exe`；安装包中是 `Contents/MacOS/winc-pty`，开发时是 `target/debug/winc-pty`）。
 #[allow(

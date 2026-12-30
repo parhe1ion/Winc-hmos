@@ -5,9 +5,12 @@ use super::*;
 impl App {
     /// 在启动模块或比较配置差异之前应用宿主限制，保留编辑和内置格式化选项。
     pub(crate) fn limit_embedded_services(config: &mut Config) {
-        config.terminal_enabled = Some(false);
-        config.git_enabled = Some(false);
-        config.remote_enabled = Some(false);
+        // 新装时可直接克隆、连接和使用终端，用户在模块设置中关闭后保持关闭。
+        config.git_enabled.get_or_insert(true);
+        config.remote_enabled.get_or_insert(true);
+        config.terminal_enabled.get_or_insert(true);
+        // UIAbility 没有可由 Git 调用的 winc --wait 命令，保留 Shell 自己的编辑器。
+        config.terminal_git_editor = Some(false);
         config.lsp_enabled = Some(false);
         config.plugins_enabled = Some(false);
         config.debug_enabled = Some(false);
@@ -23,9 +26,7 @@ impl App {
         if !self.is_embedded()
             || !matches!(
                 setting,
-                Setting::TerminalModule
-                    | Setting::GitModule
-                    | Setting::RemoteModule
+                Setting::TerminalGitEditor
                     | Setting::LspEnabled
                     | Setting::PluginsModule
                     | Setting::DebugEnabled
@@ -74,6 +75,7 @@ mod tests {
         let mut app = embedded_app();
         app.adopt_config(Config {
             terminal_enabled: Some(true),
+            terminal_git_editor: Some(true),
             git_enabled: Some(true),
             remote_enabled: Some(true),
             lsp_enabled: None,
@@ -89,9 +91,7 @@ mod tests {
             ..Config::default()
         });
         for setting in [
-            Setting::TerminalModule,
-            Setting::GitModule,
-            Setting::RemoteModule,
+            Setting::TerminalGitEditor,
             Setting::PluginsModule,
             Setting::Telemetry,
             Setting::CheckUpdates,
@@ -102,6 +102,9 @@ mod tests {
         }
         assert_eq!(app.tool_mode(Setting::LspEnabled), Some(false));
         assert_eq!(app.tool_mode(Setting::DebugEnabled), Some(false));
+        assert!(app.terminal_enabled() && app.git_enabled() && app.remote_enabled());
+        app.settings_toggle(Setting::TerminalGitEditor);
+        assert!(!app.switch_on(Setting::TerminalGitEditor));
         assert!(app.switch_on(Setting::SystemTitleBar));
         assert!(app.switch_on(Setting::FormatOnSave));
         assert!(!app.palette.dark);
@@ -118,11 +121,23 @@ mod tests {
     }
 
     #[test]
-    fn terminal_command_does_not_bypass_the_host_limit() {
+    fn embedded_tools_follow_module_settings_across_reload() {
         let mut app = embedded_app();
-        app.settings_toggle(Setting::TerminalModule);
-        assert!(!app.terminal_enabled());
-        assert!(app.overlays.alert.is_some());
+        assert!(app.git_enabled() && app.remote_enabled() && app.terminal_enabled());
+        app.adopt_config(Config {
+            git_enabled: Some(false),
+            remote_enabled: Some(false),
+            terminal_enabled: Some(false),
+            ..Default::default()
+        });
+        assert!(!app.git_enabled() && !app.remote_enabled() && !app.terminal_enabled());
+        for setting in [
+            Setting::GitModule,
+            Setting::RemoteModule,
+            Setting::TerminalModule,
+        ] {
+            assert!(!app.reject_embedded_setting(setting));
+        }
     }
 
     #[test]

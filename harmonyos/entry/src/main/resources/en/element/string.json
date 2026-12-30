@@ -3,7 +3,7 @@
     { "name": "module_desc", "value": "Winc code editor for HarmonyOS PC" },
     { "name": "paste_reason", "value": "Read text from the clipboard when you paste" },
     { "name": "forget_title", "value": "Revoke file and folder access" },
-    { "name": "forget_message", "value": "Close saved files, clear their recovery records and revoke access. Untitled drafts will be kept." },
+    { "name": "forget_message", "value": "Close saved local files, clear local recovery records and revoke file access. Close local terminals first. Untitled drafts and remote workspaces will be kept." },
     { "name": "cancel", "value": "Cancel" },
     { "name": "revoke", "value": "Revoke" },
     { "name": "retry", "value": "Retry" },

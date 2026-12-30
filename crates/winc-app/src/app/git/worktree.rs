@@ -202,7 +202,7 @@ impl App {
         let Some(path) = self.git.worktrees.get(i).map(|w| w.path.clone()) else {
             return;
         };
-        if new_window {
+        if new_window && !self.is_embedded() {
             self.open_in_new_window(&path);
         } else {
             self.switch_folder(&path);
@@ -224,12 +224,16 @@ impl App {
         if self.focus_window_with(&path) {
             return;
         }
+        if self.is_embedded() {
+            self.switch_folder(&path);
+            return;
+        }
         if self.new_window_held() {
             self.open_in_new_window(&path);
             return;
         }
         let choice = self.config.git_open_worktree.unwrap_or_default();
-        if choice == WorktreeOpen::Ask && self.window.handle.is_some() {
+        if choice == WorktreeOpen::Ask && self.has_ui() {
             let name = winc_editor::git::repo_name(&path);
             let message = t!("git-worktree-open-ask", name = name.as_str());
             let detail = t!("git-worktree-open-ask-detail");
@@ -483,6 +487,28 @@ impl App {
         }
     }
 
+    /// 克隆和工作树的目录可以位于当前工作区以外，本机目录按系统选择器授予的范围检查。
+    pub(super) fn git_folder_check(
+        &self,
+        path: &Path,
+        create: bool,
+    ) -> impl FnOnce() -> bool + Send + use<> {
+        #[cfg(feature = "embedded")]
+        let check = self
+            .host
+            .as_ref()
+            .filter(|_| !winc_backend::is_remote(path))
+            .map(|host| host.folder_check(path, create));
+        #[cfg(not(feature = "embedded"))]
+        let _ = (path, create);
+        move || {
+            #[cfg(feature = "embedded")]
+            return check.is_none_or(|allowed| allowed());
+            #[cfg(not(feature = "embedded"))]
+            true
+        }
+    }
+
     /// 在后台用 `add` 建好工作树 `dir`，再复制匹配 `globs`（配置 `git.worktreeCopy`）的被忽略的
     /// 文件，做完打开它：`new_window` 时在新窗口，否则当前窗口换过去。
     pub(super) fn add_worktree(
@@ -493,7 +519,12 @@ impl App {
         new_window: bool,
         add: impl FnOnce(&winc_editor::git::Git, &Path) -> Result<String, String> + Send + 'static,
     ) {
+        let allowed = self.git_folder_check(&dir, true);
+        let new_window = new_window && !self.is_embedded();
         self.git_operate_then(what, move |git, root| {
+            if !allowed() {
+                return Err(t!("workspace-file-authorization").to_owned());
+            }
             add(git, root)?;
             let cancel = winc_editor::format::Cancel::default();
             let summary = match git.copy_ignored(root, &dir, &globs, &cancel) {
@@ -577,7 +608,11 @@ impl App {
             return;
         }
         let what = t!("git-op-check-worktree", name = name.as_str());
+        let allowed = self.git_folder_check(&worktree.path, false);
         self.git_operate_then(what, move |git, root| {
+            if !allowed() {
+                return Err(t!("workspace-file-authorization").to_owned());
+            }
             let cancel = winc_editor::format::Cancel::default();
             let check = git.check_worktree(root, &worktree, &cancel)?;
             let branch = worktree.branch().map(str::to_owned);
@@ -595,7 +630,7 @@ impl App {
 
     /// 要移除的工作树在另一个窗口里开着：请用户先关闭那个窗口，可以直接切过去。
     fn ask_close_worktree_window(&mut self, name: &str, path: &Path) {
-        if self.window.handle.is_some() {
+        if self.has_ui() {
             let message = t!("git-worktree-open-elsewhere", name = name);
             let detail = t!("git-worktree-open-elsewhere-detail");
             let buttons = vec![
@@ -629,7 +664,7 @@ impl App {
         let deletable = branch.filter(|_| check.merged);
         let name = winc_editor::git::repo_name(&path);
         let message = t!("git-worktree-remove-confirm", name = name.as_str());
-        if self.window.handle.is_some() {
+        if self.has_ui() {
             // 远端主机上没有废纸篓：目录由 `git worktree remove` 直接删除。
             let mut detail = if winc_backend::is_remote(&path) {
                 t!("git-worktree-remove-confirm-detail-remote").to_owned()
@@ -708,6 +743,10 @@ impl App {
         }
         // 远端主机上的目录留给下面的 `git worktree remove --force` 删除。
         let remote = winc_backend::is_remote(path);
+        if !self.git_folder_check(path, false)() {
+            self.flash(t!("workspace-file-authorization"));
+            return;
+        }
         if !remote && let Err(e) = (self.trash)(path) {
             let error = e.to_string();
             self.notify(

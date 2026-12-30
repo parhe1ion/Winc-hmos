@@ -44,7 +44,7 @@ ohos-choose-no-links = 请选择不含符号链接的目录
 ohos-file-access = 文件授权不可用，{ $error }
 ohos-choose-regular = 请选择已授权的普通文件或目录
 ohos-picker-closed = 文件选择请求已结束
-ohos-save-first = 请先保存或关闭有修改的文件，等待文件操作结束
+ohos-save-first = 请先关闭本机终端，保存或关闭已修改的本机文件，等待文件操作结束
 ohos-bad-event = 无法识别窗口事件
 
 ## 移到废纸篓

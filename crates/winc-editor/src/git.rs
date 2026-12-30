@@ -46,7 +46,7 @@ pub use web::{Forge, WebRepo};
 mod discover;
 pub use discover::{
     are_repositories, find_repositories, find_root, is_repository, nested_repositories,
-    repository_presence, scan_repositories,
+    repository_metadata_permitted, repository_presence, scan_repositories,
 };
 mod history;
 pub use history::has_commit_graph;
@@ -591,7 +591,7 @@ impl Status {
     }
 }
 
-/// 找不到可用的 `git` 的原因。
+/// 当前任务无法使用 `git` 的原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unavailable {
     /// `PATH` 里没有 `git`。
@@ -601,6 +601,8 @@ pub enum Unavailable {
     /// macOS 上没有安装命令行开发者工具：`/usr/bin/git` 是占位程序，运行后只会弹出系统的
     /// 安装对话框。
     NoDeveloperTools,
+    /// 排队后仓库或其共用目录已不在获准访问的范围内。
+    RepositoryAccess,
 }
 
 impl std::fmt::Display for Unavailable {
@@ -618,6 +620,9 @@ impl std::fmt::Display for Unavailable {
             }
             Unavailable::NoDeveloperTools => {
                 f.write_str(winc_i18n::t!("git-unavailable-no-developer-tools"))
+            }
+            Unavailable::RepositoryAccess => {
+                f.write_str(winc_i18n::t!("workspace-file-authorization"))
             }
         }
     }

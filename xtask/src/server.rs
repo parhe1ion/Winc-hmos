@@ -82,8 +82,9 @@ fn wanted(target: &str, name: &str, only: &[String]) -> bool {
 /// 描述。
 pub fn build(only: &[String]) -> Result<PathBuf, String> {
     let out = dir();
+    let target_dir = root().join("target");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-    let mut built = 0;
+    let mut built = Vec::new();
     for (target, name) in PROGRAMS {
         if !wanted(target, name, only) {
             continue;
@@ -104,6 +105,8 @@ pub fn build(only: &[String]) -> Result<PathBuf, String> {
         command
             .args(["build", "--release", "--locked", "-p", "winc-server"])
             .args(["--target", target])
+            .arg("--target-dir")
+            .arg(&target_dir)
             .current_dir(root());
         if static_musl(target) {
             command.env(linker_env(target), "rust-lld");
@@ -113,17 +116,27 @@ pub fn build(only: &[String]) -> Result<PathBuf, String> {
             true => "winc-server.exe",
             false => "winc-server",
         };
-        let program = root()
-            .join("target")
-            .join(target)
-            .join("release")
-            .join(file);
-        std::fs::copy(&program, out.join(name))
-            .map_err(|e| format!("无法复制 {}：{e}", program.display()))?;
-        built += 1;
+        let program = target_dir.join(target).join("release").join(file);
+        // 鸿蒙将此目录作为编译输入。内容不变时保留时间戳，避免每次构建都重新链接主包。
+        let dest = out.join(name);
+        let same = std::fs::read(&dest)
+            .is_ok_and(|previous| std::fs::read(&program).is_ok_and(|bytes| bytes == previous));
+        if !same {
+            std::fs::copy(&program, dest)
+                .map_err(|e| format!("无法复制 {}：{e}", program.display()))?;
+        }
+        built.push(name);
     }
-    if built == 0 {
+    if built.is_empty() {
         return Err("没有构建任何服务进程：目标都被跳过了".into());
+    }
+    // 鸿蒙默认只打包本次完整构建支持的架构。保留其他工具放在共享目录中的程序。
+    if only.is_empty() {
+        let list = out.join("built.txt");
+        let current = built.join("\n");
+        if std::fs::read_to_string(&list).ok().as_ref() != Some(&current) {
+            std::fs::write(list, current).map_err(|e| e.to_string())?;
+        }
     }
     Ok(out)
 }

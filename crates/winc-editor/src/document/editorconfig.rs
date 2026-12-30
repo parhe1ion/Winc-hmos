@@ -196,6 +196,12 @@ impl Scope {
         let Self::Authorized(grant) = self else {
             return lookup(path);
         };
+        // 已连接主机的配置由服务端读取。lookup 的查找范围止于该主机的虚拟根目录。
+        if winc_backend::locate(path)
+            .is_some_and(|at| winc_backend::remote::is_connected(&at.target))
+        {
+            return lookup(path);
+        }
         // 仅读取路径副本，避免后台任务延长目录授权。
         let Some(root) = grant.upgrade().as_deref().cloned() else {
             return FileConfig::default();

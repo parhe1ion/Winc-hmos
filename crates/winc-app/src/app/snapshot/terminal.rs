@@ -52,6 +52,21 @@ pub(super) fn add_tab(app: &mut App, process: &str, bytes: &str) -> winc_pty::Te
 
 pub(super) use super::click;
 
+#[cfg(feature = "embedded")]
+#[test]
+fn local_access_waits_for_local_terminals_only() {
+    let mut app = App::for_test(Editor::default(), Config::default());
+    assert!(!app.has_local_terminal());
+    app.terminal.want.push(Vec::new());
+    assert!(app.has_local_terminal());
+    app.terminal.want.clear();
+    let tab = TermTab::new(1, app.terminal_size());
+    app.terminal.tabs.push(tab);
+    assert!(app.has_local_terminal());
+    app.terminal.tabs[0].remote_target = winc_backend::Target::new("test-host");
+    assert!(!app.has_local_terminal());
+}
+
 /// 回归：远端主机的集成脚本和 shell 列表尚未准备完时恢复终端标签。
 #[cfg(unix)]
 #[test]

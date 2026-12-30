@@ -70,6 +70,21 @@ use app::App;
 use bench::Bench;
 use winc::{Envelope, Winc};
 
+fn init_remote_ui() {
+    // 本线程是界面线程：不等待远端主机的应答，访问远端文件的操作都在后台线程上进行。
+    winc_backend::remote::forbid_blocking();
+    // 连接断开时各项操作失败的原因原样出现在提示里：用界面语言说明。
+    winc_backend::remote::describe_unavailable(|what| {
+        use winc_backend::remote::Unavailable;
+        match what {
+            Unavailable::Lost => winc_i18n::t!("workspace-remote-error-lost").to_owned(),
+            Unavailable::NotConnected => {
+                winc_i18n::t!("workspace-remote-error-not-connected").to_owned()
+            }
+        }
+    });
+}
+
 /// 运行 winc：按命令行参数或上次的现场打开文件，创建窗口并运行事件循环，直到全部窗口关闭。
 ///
 /// 无需窗口的情形（输出用法或版本、把目标交给已在运行的 winc、参数有误）直接返回或退出进程。
@@ -87,18 +102,7 @@ pub fn run() {
     let tokens = instance::LaunchTokens::take();
     shell_command::enter_real_path();
     crash::install();
-    // 本线程是界面线程：不等待远端主机的应答，访问远端文件的操作都在后台线程上进行。
-    winc_backend::remote::forbid_blocking();
-    // 连接断开时各项操作失败的原因原样出现在提示里：用界面语言说明。
-    winc_backend::remote::describe_unavailable(|what| {
-        use winc_backend::remote::Unavailable;
-        match what {
-            Unavailable::Lost => winc_i18n::t!("workspace-remote-error-lost").to_owned(),
-            Unavailable::NotConnected => {
-                winc_i18n::t!("workspace-remote-error-not-connected").to_owned()
-            }
-        }
-    });
+    init_remote_ui();
     #[cfg(windows)]
     {
         windows::set_app_user_model_id();

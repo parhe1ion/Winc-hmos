@@ -886,6 +886,33 @@ impl App {
         );
     }
 
+    /// 重连及列出远程容器时同样要核实显式密钥的授权。没有密钥时沿用用户的 SSH 配置。
+    pub(in crate::app) fn register_ssh_identity(&self, target: &Target) {
+        let key = self.state.remote_key(target.as_str());
+        #[cfg(feature = "embedded")]
+        if let Some(host) = &self.host {
+            let path = key.and_then(|key| host.authorized_ssh_key(key));
+            remote::set_authorized_identity(target, path.as_deref());
+            return;
+        }
+        remote::set_identity(target, key);
+    }
+
+    /// 显式指定的密钥在提交表单时须有效。留空时由 SSH 选择登录方式。
+    fn ssh_key_problem(&self, key: &str) -> Option<&'static str> {
+        if key.is_empty() {
+            return None;
+        }
+        #[cfg(feature = "embedded")]
+        if let Some(host) = &self.host {
+            return host
+                .authorized_ssh_key(key)
+                .is_none()
+                .then(|| t!("workspace-file-authorization"));
+        }
+        (!key_exists(key)).then(|| t!("workspace-remote-dialog-missing-key"))
+    }
+
     /// 连接对话框按当前填写的内容能不能连接，以及主按钮上的字。
     pub(in crate::app) fn connect_plan(&self, dialog: &FormDialog) -> FormPlan {
         let (host, port) = (dialog.name.text().trim(), dialog.second.text().trim());
@@ -897,12 +924,9 @@ impl App {
                 Some(t!("workspace-remote-dialog-invalid-port")),
                 Some(DialogPart::Second),
             )
-        } else if !key.is_empty() && !key_exists(key) {
+        } else if let Some(problem) = self.ssh_key_problem(key) {
             // `ssh` 对不存在的密钥文件只是跳过，随后的失败看不出原因：在这里先说明。
-            (
-                Some(t!("workspace-remote-dialog-missing-key")),
-                Some(DialogPart::Third),
-            )
+            (Some(problem), Some(DialogPart::Third))
         } else {
             (None, None)
         };
@@ -964,6 +988,13 @@ impl App {
         let Some(path) = ssh_config() else {
             return;
         };
+        #[cfg(feature = "embedded")]
+        if let Some(host) = &self.host
+            && !host.permits(&path, true)
+        {
+            self.pick(crate::app::Pick::Open);
+            return;
+        }
         match ensure_config(&path) {
             Ok(()) => self.open_path(&path),
             Err(error) => self.notify(
@@ -1173,7 +1204,7 @@ impl App {
         self.remote.paused &= quiet;
         // 容器经它所在的主机登录，密钥文件按主机记录。
         if let Some(host) = target.ssh_target() {
-            remote::set_identity(&host, self.state.remote_key(host.as_str()));
+            self.register_ssh_identity(&host);
         }
         let stage = Arc::clone(&self.remote.stage);
         *stage.lock().unwrap_or_else(PoisonError::into_inner) = None;

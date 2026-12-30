@@ -158,6 +158,7 @@ struct Index {
     this.launchError = '';
     try {
       const state = dispatch({ op: 'boot', folder: this.host.filesDir,
+        native_libs: this.host.applicationInfo.nativeLibraryPath,
         language: this.host.config.language, dark: this.dark() });
       if (state.error) {
         this.launchError = state.error;

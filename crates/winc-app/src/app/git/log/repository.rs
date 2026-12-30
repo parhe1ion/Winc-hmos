@@ -314,7 +314,7 @@ impl App {
                     .flatten()
                     .any(|w| w.path == root)
         } else {
-            winc_editor::git::is_repository(root)
+            self.repository_check()(root).is_ok() && winc_editor::git::is_repository(root)
         };
         if !known {
             self.flash(t!("git-not-a-repository"));

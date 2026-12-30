@@ -1,6 +1,9 @@
 {
   "apiType": "stageMode",
   "buildOption": {
+    "nativeLib": {
+      "collectAllLibs": true
+    },
     "resOptions": {
       "copyCodeResource": {
         "enable": false

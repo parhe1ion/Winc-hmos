@@ -583,7 +583,11 @@ impl App {
                         roots.push(repo.clone());
                     }
                 }
+                let check = self.repository_check();
                 self.git_operate(t!("git-op-fetch").into(), move |git, _| {
+                    for root in &roots {
+                        check(root).map_err(|e| e.to_string())?;
+                    }
                     let unique = super::fetch::deduplicate_fetch_roots(roots);
                     let mut failed = Vec::new();
                     for repo in &unique {
@@ -842,7 +846,7 @@ impl App {
             return;
         };
         let message = t!("git-stash-drop-confirm", name = stash_title(&stash));
-        if self.window.handle.is_some() {
+        if self.has_ui() {
             let detail = t!("git-stash-drop-confirm-detail");
             let button = t!("git-stash-drop-confirm-button");
             self.show_confirm(&message, detail, button, move |ok| {
@@ -1195,8 +1199,16 @@ impl App {
         // 凭据只为本机运行的 `git` 保存：远端主机和发行版中的 `git` 访问不到本机的凭据存储。
         let remember = self.config.git_remember_credentials != Some(false)
             && winc_editor::git::runs_here(&dir);
+        // 从仓库列表发起的操作，其目标可以不是当前仓库。
+        let other = (self.is_embedded()
+            && root.as_ref() != Some(&dir)
+            && self.git.repositories.contains(&dir))
+        .then(|| self.repository_check());
         self.spawn_git(UserEvent::GitOperated, move |tool| {
             let result = match tool {
+                Ok(_) if other.is_some_and(|check| check(&dir).is_err()) => {
+                    Err(t!("workspace-file-authorization").to_owned())
+                }
                 Ok(git) => {
                     // 端点只在操作期间存在，`listener` 在本分支结束时被丢弃。
                     let listener =
@@ -1272,7 +1284,10 @@ impl App {
                     Ok((_, Then::Warn(warning))) => self.notify(NoticeKind::Warning, warning),
                     Ok((_, then)) => {
                         self.flash(t!("git-op-done-in", name = name, what = done.what));
-                        // 已经换了目录：当前窗口不再换过去，在新窗口打开。
+                        // 已经换了目录，保留当前工作区。支持多窗口时在新窗口打开。
+                        if self.is_embedded() {
+                            continue;
+                        }
                         match then {
                             Then::Open(path, _) => self.open_in_new_window(&path),
                             Then::Created(created) => {

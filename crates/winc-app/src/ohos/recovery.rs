@@ -180,8 +180,13 @@ impl Session {
                 missed += 1;
             }
         }
+        // 克隆目录可以是所选目录的子目录。桌面入口会再次检查链接和实际路径。
         if let Some(root) = start.root
-            && self.disk.directories.contains(&root)
+            && self
+                .disk
+                .directories
+                .iter()
+                .any(|dir| root.starts_with(dir))
             && self.desktop.folder(&root).is_err()
         {
             missed += 1;
@@ -208,6 +213,10 @@ impl Session {
                 };
                 index
             } else if let Some(path) = &position.path {
+                // 重新连接由用户从最近列表发起。已保存的远端标签不计作过期的本机授权。
+                if winc_backend::is_remote(path) {
+                    continue;
+                }
                 if !self.disk.permits(path)
                     || !path.is_file()
                     || winc_config::files::canonicalize(path).as_deref().ok() != Some(path)
@@ -265,7 +274,8 @@ impl Session {
         source: Option<FileSource>,
     ) -> Option<usize> {
         if let Some(path) = &draft.path
-            && (!self.disk.permits(path)
+            && (winc_backend::is_remote(path)
+                || !self.disk.permits(path)
                 || winc_config::files::canonicalize(path).ok().as_ref() != Some(path))
         {
             draft.path = None;
@@ -345,7 +355,7 @@ impl Session {
         let mut drafts = Vec::new();
         let mut slots = Vec::new();
         let mut record = Record {
-            active: editor.active.unwrap_or_default(),
+            active: 0,
             tabs: Vec::new(),
             desktop: serde_json::Value::Null,
             panes: None,
@@ -359,14 +369,26 @@ impl Session {
             directories: self.disk.directories.clone(),
             pending_revoke: self.disk.pending_revoke.clone(),
             inactive: self.disk.inactive.clone(),
-            root: editor.root().map(Path::to_path_buf),
+            root: editor
+                .root()
+                .filter(|path| !winc_backend::is_remote(path))
+                .map(Path::to_path_buf),
         };
         // 前台标签排在 documents 的开头。其他窗格共用的文档只存一次。
         for (at, doc) in editor.documents.iter().enumerate() {
-            if at >= editor.tab_count() && !editor.has_tab(doc.id) && !Backups::wanted(doc) {
+            if doc.terminal || doc.title.is_some() {
+                continue;
+            }
+            let remote = doc.path.as_deref().is_some_and(winc_backend::is_remote);
+            if (remote || at >= editor.tab_count() && !editor.has_tab(doc.id))
+                && !Backups::wanted(doc)
+            {
                 continue;
             }
             let index = record.tabs.len();
+            if editor.active == Some(at) {
+                record.active = index;
+            }
             slots.push((doc.id, index));
             record.tabs.push(Slot {
                 path: doc.path.clone(),

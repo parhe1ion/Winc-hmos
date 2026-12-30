@@ -45,7 +45,7 @@ fn a_fake_login_shell_is_asked_and_waited_for() {
         "echo 'Last login: today'\nexec /bin/sh -c \"$4\"",
     );
     // 这里不测超时（下面的 `stuck` 测），按模拟工具给足时间。
-    let vars = login_shell(shell.as_os_str(), TOOL_TIMEOUT).unwrap();
+    let vars = login_shell(Command::new(shell), TOOL_TIMEOUT).unwrap();
     let get = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
     assert_eq!(get("PATH"), std::env::var_os("PATH"));
     assert_eq!(get("WINC_RESOLVING_ENVIRONMENT"), None);
@@ -54,11 +54,11 @@ fn a_fake_login_shell_is_asked_and_waited_for() {
     // 到时间即放弃。
     let stuck = fake_tool(&dir, "stuck", "sleep 30");
     let started = std::time::Instant::now();
-    assert!(login_shell(stuck.as_os_str(), Duration::from_millis(300)).is_err());
+    assert!(login_shell(Command::new(stuck), Duration::from_millis(300)).is_err());
     assert!(started.elapsed() < Duration::from_secs(3));
     // 只打印了其他内容，没有打印环境：应返回错误。
     let odd = fake_tool(&dir, "odd", "echo hello");
-    assert!(login_shell(odd.as_os_str(), SHELL_TIMEOUT).is_err());
+    assert!(login_shell(Command::new(odd), SHELL_TIMEOUT).is_err());
 }
 
 #[test]
@@ -121,4 +121,80 @@ fn fnm_path_respects_fnm_dir_order_and_deduplicates() {
         .join("default");
     add_fnm_with(&mut empty_path, |dir| dir == legacy);
     assert_eq!(path_of(&empty_path), legacy.display().to_string());
+}
+
+#[cfg(unix)]
+#[test]
+fn harmony_git_and_ssh_use_the_same_login_path_before_fallbacks() {
+    use crate::git::Git;
+    use crate::shell::Shell;
+
+    let dir = scratch("harmony-login");
+    let bin = dir.join("系统工具");
+    let custom = dir.join("自定义 目录");
+    let brew = dir.join(".harmonybrew/bin");
+    std::fs::write(dir.join("home-marker"), "").unwrap();
+    fake_tool(
+        &bin,
+        "zsh",
+        r#"test -f home-marker && test "$SHELL" = "$HOME/系统工具/zsh" || exit 1
+test "$1:$2:$3" = "-i:-l:-c" || exit 1
+export PATH=".:tools::$HOME/自定义 目录:$HOME/.harmonybrew/bin"
+export SSH_AUTH_SOCK="$HOME/agent"
+exec /bin/sh -c "$4""#,
+    );
+    fake_tool(&custom, "git", "exec ssh -V");
+    fake_tool(
+        &custom,
+        "ssh",
+        r#"test "$SSH_AUTH_SOCK" = "$HOME/agent" && echo 'git version 2.98.0'"#,
+    );
+    let alternative = fake_tool(&brew, "git", "echo 'git version 2.55.0'");
+    fake_tool(&brew, "ssh", "exit 1");
+
+    let vars = harmony::resolve(vec![
+        ("PATH".into(), bin.into()),
+        ("HOME".into(), dir.clone().into()),
+        ("TERM".into(), "ansi".into()),
+        ("SHELL".into(), "/bin/sh".into()),
+    ]);
+    let shell = Shell::with_vars(vars);
+    let paths: Vec<_> = std::env::split_paths(&shell.path_now().unwrap()).collect();
+    assert_eq!(paths.first(), Some(&custom));
+    assert!(paths.iter().all(|dir| dir.is_absolute()));
+    assert_eq!(paths.iter().filter(|p| **p == brew).count(), 1);
+    assert_eq!(shell.find("ssh"), Some(custom.join("ssh")));
+    assert_eq!(shell.peek("git"), Some(Some(custom.join("git"))));
+    let git = Git::find(&shell).unwrap();
+    assert_eq!(git.version(&dir, &Default::default()), Some((2, 98)));
+    let configured = Git::find_with(&shell, alternative.to_str()).unwrap();
+    assert_eq!(configured.version(&dir, &Default::default()), Some((2, 55)));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn harmony_falls_back_when_startup_scripts_fail_or_omit_user_tools() {
+    let dir = scratch("harmony-fallback");
+    let bin = dir.join("system");
+    let brew = dir.join(".harmonybrew/bin");
+    let git = fake_tool(&brew, "git", "exit 0");
+    for script in [
+        "exit 1",
+        r#"export PATH="$HOME/system"; exec /bin/sh -c "$4""#,
+    ] {
+        fake_tool(&bin, "zsh", script);
+        let vars = harmony::resolve(vec![
+            ("PATH".into(), bin.clone().into()),
+            ("HOME".into(), dir.clone().into()),
+        ]);
+        let shell = crate::shell::Shell::with_vars(vars);
+        assert_eq!(shell.find("git").as_deref(), Some(git.as_path()));
+        let path = shell.path_now().unwrap();
+        let paths: Vec<_> = std::env::split_paths(&path).collect();
+        assert!(paths.contains(&brew));
+        assert!(paths.contains(&PathBuf::from("/usr/bin")));
+        assert!(!paths.contains(&dir.join(".local/bin")));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

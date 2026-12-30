@@ -26,6 +26,19 @@ impl App {
         })
     }
 
+    /// 本机终端仍持有工作目录或正在启动时，先让用户关闭它，再撤销选择器授权。
+    #[cfg(feature = "embedded")]
+    pub(in crate::app) fn has_local_terminal(&self) -> bool {
+        let t = &self.terminal;
+        t.all_tabs()
+            .flat_map(TermTab::panes)
+            .any(|pane| pane.remote_target.is_none() && (pane.ended.is_none() || pane.rerun))
+            || self.terminal_hosts().count() != t.want.len()
+            || t.run_queue
+                .iter()
+                .any(|start| !winc_backend::is_remote(&start.entry.working_directory()))
+    }
+
     /// 远端连接建立后才打开集成时，补写脚本并在完成后唤醒等待的窗口。
     pub(super) fn prepare_terminal_scripts(&self) {
         for host in self.terminal_hosts() {

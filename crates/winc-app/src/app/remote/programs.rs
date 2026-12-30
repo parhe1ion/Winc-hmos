@@ -5,7 +5,7 @@
 //! [`server_dirs`]，离线安装包和发行版的附加包放在这里），再找本机的缓存，都没有时从更新通道
 //! 下载，核对字节数和 SHA-256 后存入缓存。远端主机不需要联网。
 //!
-//! 没有记下清单的构建（开发时）沿用安装位置中的程序，连接时读出它们的内容。
+//! 没有清单时从安装目录读取程序。鸿蒙使用构建时编入签名库的程序。
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -176,6 +176,28 @@ pub(super) fn programs(
         .collect()
 }
 
+/// 按需从应用的签名库中取出目标系统的程序，只复制需要上传的那一份。
+#[cfg(target_env = "ohos")]
+fn installed_programs() -> Vec<Program> {
+    const BUNDLED: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/servers.rs"));
+    static PROGRAMS: std::sync::OnceLock<Vec<Program>> = std::sync::OnceLock::new();
+    PROGRAMS
+        .get_or_init(|| {
+            BUNDLED
+                .iter()
+                .filter(|(name, _)| is_system(name))
+                .map(|&(system, bytes)| Program {
+                    system: system.to_owned(),
+                    digest: sha256(bytes)[..16].to_owned(),
+                    size: bytes.len() as u64,
+                    fetch: Arc::new(move || Ok(bytes.to_vec())),
+                })
+                .collect()
+        })
+        .clone()
+}
+
+#[cfg(not(target_env = "ohos"))]
 /// 读取安装位置中各个系统的服务进程；同一个系统的程序出现在多个目录中时取先找到的。
 #[allow(
     clippy::disallowed_methods,

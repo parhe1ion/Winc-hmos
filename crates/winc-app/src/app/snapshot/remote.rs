@@ -59,6 +59,131 @@ fn titles(app: &App) -> Vec<String> {
         .collect()
 }
 
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_ssh_switch_respects_unsaved_tabs_and_local_grants() {
+    use winit::keyboard::{Key, NamedKey};
+
+    let _connections = remote_test();
+    let dir = sample_folder("embedded-switch").canonicalize().unwrap();
+    let target = loopback("embedded-switch");
+    let root = winc_backend::virtual_path(&target, dir.as_os_str().as_bytes());
+    let local = dir.join("a.txt");
+    let mut app = blank_app(false);
+    app.editor = Editor::for_authorized_files();
+    app.config.remote_enabled = Some(true);
+    app.config.open_folder_in_new_window = Some(true);
+    app.host = Some(Default::default());
+    app.open_authorized_folder(&dir).unwrap();
+    app.editor.open(&local);
+    app.run(Command::Insert("未保存".into()));
+    app.open_folder(&root);
+    assert!(app.closing.prompt.is_some());
+    assert!(app.alert_key(&Key::Named(NamedKey::Escape), false));
+    assert_eq!(app.editor.root(), Some(dir.as_path()));
+    assert!(app.editor.active().unwrap().is_dirty());
+
+    app.open_folder(&root);
+    assert!(app.alert_key(&Key::Character("d".into()), true));
+    assert_eq!(app.editor.root(), Some(root.as_path()));
+    let file = root.join("a.txt");
+    app.open_path(&file);
+    // 通过选择器额外打开的本地文档不会在下次重连时被远端现场带回。
+    app.editor.open(&local);
+    app.record_session(false);
+    let tabs = &app.current_session().unwrap().tabs;
+    assert!(matches!(&tabs[..], [winc_config::Tab::File(path)] if path == &file));
+    assert!(app.run_action(Action::RemoteDisconnect));
+    assert!(!remote::is_connected(&target));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "embedded")]
+#[test]
+fn embedded_ssh_uses_the_desktop_picker_tree_search_and_save() {
+    use std::time::{Duration, Instant};
+
+    let _connections = remote_test();
+    let dir = sample_folder("embedded-ssh").canonicalize().unwrap();
+    std::fs::write(
+        dir.join(".editorconfig"),
+        "root = true\n[*.rs]\ntab_width = 7\ntrim_trailing_whitespace = true\n",
+    )
+    .unwrap();
+    let target = loopback("embedded-ssh");
+    let root = winc_backend::virtual_path(&target, dir.as_os_str().as_bytes());
+    let file = root.join("src/main.rs");
+    let mut app = blank_app(false);
+    app.editor = Editor::for_authorized_files();
+    app.config.remote_enabled = Some(true);
+    app.config.open_folder_in_new_window = Some(true);
+    app.host = Some(Default::default());
+    let (proxy, events) = crate::winc::WindowProxy::embedded();
+    app.link.proxy = Some(proxy);
+    let wait = |app: &mut App, ready: fn(&App) -> bool| {
+        let end = Instant::now() + Duration::from_secs(15);
+        while !ready(app) {
+            assert!(
+                Instant::now() < end,
+                "后台任务超时，提示为 {:?}",
+                app.notices.text()
+            );
+            if let Ok(event) = events.recv_timeout(Duration::from_millis(20)) {
+                app.handle_event(event);
+            }
+            app.settle_focus();
+            app.tick();
+        }
+    };
+
+    assert!(app.run_action(Action::RemoteConnect));
+    typed(&mut app, &format!("embedded-ssh:{}", dir.display()));
+    app.picker_accept();
+    wait(&mut app, |app| {
+        !app.restoring_tabs()
+            && app
+                .editor
+                .workspace
+                .as_ref()
+                .is_some_and(|ws| !ws.rows().is_empty())
+    });
+    assert_eq!(app.editor.root(), Some(root.as_path()));
+    row_of(&app, "src");
+    assert!(app.tree_path_check()(&file).is_ok());
+    assert!(app.tree_path_check()(&dir.join("src/main.rs")).is_err());
+    app.panels.global.query.set_text("println!");
+    app.run_global_search();
+    app.panels.global.engine.wait();
+    assert!(app.panels.global.engine.total() > 0);
+    app.open_path(&file);
+    wait(&mut app, |app| {
+        app.editor.active().is_some_and(|doc| !doc.is_pending())
+    });
+    let doc = app.editor.active_mut().unwrap();
+    assert_eq!(doc.path.as_deref(), Some(file.as_path()));
+    assert_eq!(doc.tab_width(4), 7);
+    doc.execute(winc_editor::Command::Insert("// 保存  \n".into()), 30, 4);
+    app.save_active();
+    wait(&mut app, |app| {
+        app.editor.active().is_some_and(|doc| !doc.is_dirty())
+    });
+    assert!(
+        std::fs::read_to_string(dir.join("src/main.rs"))
+            .unwrap()
+            .starts_with("// 保存\n")
+    );
+
+    // 远端窗口不能按相同的本机路径取得文件或目录访问权。
+    app.open_path(&dir.join("a.txt"));
+    app.switch_folder(&dir);
+    assert_eq!(app.editor.root(), Some(root.as_path()));
+    assert_eq!(app.editor.documents.len(), 1);
+    assert!(app.run_action(Action::RemoteDisconnect));
+    assert!(!remote::is_connected(&target));
+    assert!(app.editor.root().is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn connection_error_details_preserve_the_output_and_the_form() {
     let mut app = blank_app(true);

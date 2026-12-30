@@ -59,7 +59,6 @@ impl Embedded {
             fonts: fallback,
             ..Host::default()
         });
-        app.format.formatter = winc_editor::format::Formatter::with_vars(Vec::new());
         app.window.focused = true;
         Ok(Self {
             app,

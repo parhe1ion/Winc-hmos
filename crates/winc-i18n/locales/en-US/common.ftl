@@ -44,7 +44,7 @@ ohos-choose-no-links = Select a folder whose path does not contain symbolic link
 ohos-file-access = Cannot access the selected file. { $error }
 ohos-choose-regular = Select an authorized regular file or folder.
 ohos-picker-closed = The file picker request has ended.
-ohos-save-first = Save or close modified files and wait for file operations to finish.
+ohos-save-first = Close local terminals, save or close modified local files and wait for file operations to finish.
 ohos-bad-event = Unrecognized window event.
 
 ## Move to Trash

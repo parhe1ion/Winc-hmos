@@ -20,10 +20,10 @@ const NO_CODE: i32 = 255;
 
 /// 在 `target` 上新建的终端是否经编辑器的连接运行，不再启动 `ssh`。
 ///
-/// Windows 上的 `ssh` 不能共用已有的连接，用密码登录时每个终端都要再输入一次。其他系统上的 `ssh`
-/// 可以共用。还没有连接时、Windows 主机上、本机容器和本机 WSL 发行版中不适用。
+/// Windows 和鸿蒙使用服务端的伪终端，共用已认证的连接，不依赖本机的 OpenSSH 控制套接字。
+/// 还没有连接时、Windows 主机上、本机容器和本机 WSL 发行版中不适用。
 pub(super) fn uses_connection(target: &Target) -> bool {
-    cfg!(windows)
+    cfg!(any(windows, target_env = "ohos"))
         && target.ssh_target().is_some()
         && winc_backend::remote::is_connected(target)
         && winc_backend::remote::host(target).is_some_and(|host| !host.is_windows())

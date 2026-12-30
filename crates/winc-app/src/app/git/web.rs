@@ -51,6 +51,10 @@ impl App {
             self.flash(t!("git-web-link-no-remote"));
             return;
         };
+        if self.repository_check()(&root).is_err() {
+            self.flash(t!("workspace-file-authorization"));
+            return;
+        }
         let Some(rel) = winc_backend::relative_lossy(&repo_path, &root) else {
             self.flash(t!("git-web-link-untracked"));
             return;

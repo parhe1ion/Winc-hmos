@@ -1170,6 +1170,11 @@ impl State {
         }
     }
 
+    /// 撤销本机文件授权时取出并清空显式指定的 SSH 密钥路径，包括尚未打开目录的主机。
+    pub fn take_remote_keys(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.remote_keys)
+    }
+
     /// 返回 `folder` 中项目自带格式化工具的上次选择：运行该目录中的程序（`true`），
     /// 或使用系统安装的程序（`false`）；没有记录时返回 `None`。
     pub fn tool_choice(&self, folder: &Path) -> Option<bool> {
@@ -1257,7 +1262,7 @@ impl State {
 ///
 /// 便携版放在便携数据目录中（见 [`crate::files::portable_dir`]）。
 pub fn state_path() -> Option<PathBuf> {
-    let dir = crate::files::portable_dir().or_else(user_state_dir)?;
+    let dir = crate::files::application_dir().or_else(user_state_dir)?;
     Some(dir.join("state.json"))
 }
 

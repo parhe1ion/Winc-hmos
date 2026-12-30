@@ -89,8 +89,13 @@ impl App {
         self.git.auto_fetch.running = true;
         let done = Arc::clone(&self.git.auto_fetch.done);
         let remember = self.config.git_remember_credentials != Some(false);
+        let check = self.repository_check();
         self.spawn_git(UserEvent::GitStatus, move |tool| {
             if let Ok(git) = tool {
+                let roots = roots
+                    .into_iter()
+                    .filter(|root| check(root).is_ok())
+                    .collect();
                 let unique = deduplicate_fetch_roots(roots);
                 let fetch_one = |root: &Path| {
                     // 端点只提供已保存的凭据，在获取结束时关闭。

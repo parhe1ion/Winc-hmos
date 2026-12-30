@@ -12,3 +12,6 @@
 /.appanalyzer
 /.cache
 /.deveco-cli/
+
+/entry/libs/arm64-v8a/winc-askpass
+/entry/libs/arm64-v8a/winc-pty

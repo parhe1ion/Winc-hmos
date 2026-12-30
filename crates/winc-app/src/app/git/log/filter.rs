@@ -180,8 +180,9 @@ impl App {
 
     /// 本地文件不在已知工作区仓库中时，从其所在目录逐级向上查找最近的 Git 仓库。
     pub(in crate::app) fn discover_file_repo(&self, path: &Path) -> Option<(PathBuf, PathBuf)> {
+        let repository = self.repository_finder();
         let find = |candidate: &Path| {
-            let root = candidate.parent().and_then(winc_editor::git::find_root)?;
+            let root = candidate.parent().and_then(&repository)?;
             Some((root, candidate.to_path_buf()))
         };
         find(path)

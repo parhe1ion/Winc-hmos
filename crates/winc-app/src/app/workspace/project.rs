@@ -179,14 +179,27 @@ impl App {
         &mut self,
         path: &Path,
     ) -> Option<(PathBuf, Option<ProjectFolders>)> {
-        if self.is_embedded() {
-            return (self.editor.root() == Some(path)).then(|| (path.to_owned(), None));
+        #[cfg(feature = "embedded")]
+        if let Some(host) = &self.host
+            && !winc_backend::is_remote(path)
+        {
+            return host.permits_folder(path).then(|| (path.to_owned(), None));
         }
         let target = winc_editor::given_path(path);
         if !self.opens_project(&target) {
             return Some((target, None));
         }
         match self.project_of(&target) {
+            // 远端项目也能列出 file:// 或其他主机，项目内容不能代替用户选择新的访问范围。
+            Ok(project)
+                if self.is_embedded()
+                    && !std::iter::once(&project.root)
+                        .chain(&project.extra)
+                        .all(|dir| winc_editor::host::same_host(&target, dir)) =>
+            {
+                self.notify(NoticeKind::Error, t!("workspace-file-authorization"));
+                None
+            }
             Ok(project) => Some((project.root.clone(), Some(project))),
             Err(error) => {
                 self.project_failed(&target, &error);

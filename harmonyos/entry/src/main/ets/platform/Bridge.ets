@@ -50,6 +50,7 @@ export interface EditorEvent extends ImeEvent {
   first?: boolean;
   dark?: boolean;
   folder?: string;
+  native_libs?: string;
   language?: string;
   grants?: FileGrant[];
   uris?: string[];

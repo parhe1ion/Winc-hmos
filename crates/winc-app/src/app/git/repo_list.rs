@@ -8,7 +8,6 @@
 use std::path::{Component, Path, PathBuf};
 use std::sync::PoisonError;
 
-use winc_editor::git;
 use winc_i18n::t;
 
 use super::*;
@@ -187,8 +186,12 @@ impl App {
     ) -> bool {
         let known = self.git.repositories.len();
         let shared = self.commit_shares_draft();
+        let check = self.repository_check();
         for repo in found {
-            if !self.git.repositories.contains(&repo) && !self.git_repository_removed(&repo) {
+            if !self.git.repositories.contains(&repo)
+                && !self.git_repository_removed(&repo)
+                && check(&repo).is_ok()
+            {
                 self.git.repositories.push(repo);
             }
         }
@@ -301,8 +304,9 @@ impl App {
             return;
         };
         let slot = std::sync::Arc::clone(&self.git.added);
+        let find = self.repository_finder();
         self.spawn_blocking_then(UserEvent::GitStatus, move || {
-            let root = git::find_root(&path);
+            let root = find(&path);
             *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some((folder, path, root));
         });
     }

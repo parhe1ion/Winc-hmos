@@ -62,11 +62,17 @@ impl App {
         self.is_embedded() || self.authorized_rules().is_some()
     }
 
+    /// 系统选择器只管本地路径。远端虚拟路径由已连接的服务端访问。
+    pub(super) fn restricted_path(&self, path: &Path) -> bool {
+        self.restricted_workspace() && !winc_backend::is_remote(path)
+    }
+
     /// 文件树任务在实际访问前检查来源和目标。单文件授权不包含其父目录的操作权限。
     pub(in crate::app) fn tree_path_check(
         &self,
     ) -> impl Fn(&Path) -> std::io::Result<()> + Send + Sync + use<> {
         let restricted = self.restricted_workspace();
+        let remote = self.editor.root().and_then(winc_backend::locate);
         let check = self
             .editor
             .workspace
@@ -74,7 +80,12 @@ impl App {
             .filter(|ws| ws.project_rules().is_some())
             .map(winc_editor::Workspace::path_check);
         move |path| {
-            if !restricted || check.as_ref().is_some_and(|permits| permits(path)) {
+            if !restricted
+                || remote.as_ref().is_some_and(|root| {
+                    winc_backend::locate(path).is_some_and(|at| at.target == root.target)
+                })
+                || check.as_ref().is_some_and(|permits| permits(path))
+            {
                 return Ok(());
             }
             Err(std::io::Error::new(
@@ -96,6 +107,8 @@ impl App {
         }
         self.editor
             .open_authorized_folder(path, self.link.proxy.is_some())?;
+        self.disk.restoring = None;
+        self.disk.project_watch = None;
         if self.config.files_exclude.is_some() {
             self.register_exclude(path);
         }
@@ -106,7 +119,8 @@ impl App {
         self.apply_tree_sort_order();
         self.apply_tree_details();
         self.show_files();
-        self.index_folder();
+        self.ensure_open_terminal_tab();
+        self.watch_folder();
         Ok(())
     }
 
@@ -154,7 +168,7 @@ impl App {
         let other = self.editor.root().is_some_and(|open| open != root);
         // 开在另一个窗口里时由 `switch_folder` 切到该窗口。
         let elsewhere = self.link.shared.window_with(&root, self.link.key).is_some();
-        if !other || elsewhere {
+        if !other || elsewhere || self.is_embedded() {
             self.switch_folder(&target);
             return;
         }
@@ -340,10 +354,22 @@ impl App {
     /// 不处理当前已打开的目录和其他标签，调用方须先完成这些处理。`path` 为项目文件时打开项目。
     /// 目录所在的远端主机没有连接时先在后台连接。
     pub(crate) fn open_folder_now(&mut self, path: &Path) {
-        // 桌面历史记录和项目文件不能授予新目录的访问权。
-        if self.is_embedded() {
+        // 切换确认期间本地授权可能失效，克隆完成或从最近列表进入时也要重新核实。
+        #[cfg(feature = "embedded")]
+        if let Some(host) = &self.host
+            && !winc_backend::is_remote(path)
+        {
             if self.editor.root() == Some(path) {
                 self.show_files();
+            } else if host.permits_folder(path) {
+                if let Err(error) = self.open_authorized_folder(path) {
+                    self.notify(NoticeKind::Error, error.to_string());
+                }
+            } else {
+                self.notify(
+                    NoticeKind::Error,
+                    winc_i18n::t!("workspace-file-authorization"),
+                );
             }
             return;
         }
@@ -806,13 +832,17 @@ impl App {
     /// 的文件，`check` 为假时不核对文件是否还在磁盘上。
     fn session_tabs(&self, remote: bool, check: bool) -> SessionTabs {
         let mut out = SessionTabs::default();
+        // 嵌入式窗口中本机文件的恢复由宿主核实授权，重新连接远端时不能从旧现场带回本机文件。
+        let embedded_host = self.editor.root().filter(|_| self.is_embedded());
         for (i, doc) in self.editor.documents.iter().enumerate() {
             let exists = |path: &Path| !check || winc_backend::fs::is_file(path);
             let Some(tab) = self.session_tab_with(doc, exists) else {
                 continue;
             };
             if let winc_config::Tab::File(path) = &tab {
-                if !remote && winc_backend::is_remote(path) {
+                if !remote && winc_backend::is_remote(path)
+                    || embedded_host.is_some_and(|root| !winc_editor::host::same_host(root, path))
+                {
                     continue;
                 }
                 if let Some((plugin, page)) = self.session_page(doc.id) {

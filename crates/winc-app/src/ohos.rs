@@ -17,6 +17,21 @@ use winc_editor::DocumentId;
 use disk::{Disk, Grant};
 use recovery::Recovery;
 
+/// 将 Git 和 SSH 的询问转交给当前工作区的桌面对话框。
+pub fn run_askpass() -> i32 {
+    crate::askpass::helper().unwrap_or(1)
+}
+
+/// `UIAbility` 由系统进程加载。系统提供已解压的签名程序目录，不能通过当前进程名推导。
+#[cfg(target_env = "ohos")]
+static NATIVE_LIBS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// 将启动交给调用方，以便区分安装包缺失文件和系统拒绝执行。
+#[cfg(target_env = "ohos")]
+pub(crate) fn bundled_helper(name: &str) -> Option<PathBuf> {
+    Some(NATIVE_LIBS.get()?.join(name))
+}
+
 // 原型会话中的内置示例也是可恢复的未命名标签。
 const SOURCE: &str = include_str!("../../winc-core/src/editing/selection.rs");
 
@@ -25,6 +40,8 @@ const SOURCE: &str = include_str!("../../winc-core/src/editing/selection.rs");
 enum Event {
     Boot {
         folder: PathBuf,
+        #[cfg(target_env = "ohos")]
+        native_libs: PathBuf,
         dark: bool,
         language: Option<String>,
     },
@@ -194,11 +211,18 @@ fn system_fonts() -> FontSet {
 
 impl Session {
     fn new(folder: &Path, dark: bool) -> Result<Self, String> {
+        #[cfg(target_env = "ohos")]
+        {
+            winc_config::files::set_application_dir(folder).map_err(|e| e.to_string())?;
+            crate::init_remote_ui();
+        }
         let mut recovery = Recovery::open(folder)?;
         #[cfg(target_env = "ohos")]
         winc_backend::fs::set_document_backup_dir(folder).map_err(|e| e.to_string())?;
         let path = folder.join("config.json");
         let (config, _) = Config::load_from(&path);
+        #[cfg(target_env = "ohos")]
+        crate::app::remote::hosts::install(&config);
         let disk = recovery.prepare_access(config.restore_folder != Some(false));
         if let Some(choice) = &config.language
             && !matches!(choice, winc_i18n::LocaleChoice::Auto)
@@ -412,12 +436,18 @@ impl Window {
         if self.session.is_none()
             && let Event::Boot {
                 folder,
+                #[cfg(target_env = "ohos")]
+                native_libs,
                 dark,
                 language,
             } = &event
         {
             if let Some(locale) = language.as_deref().and_then(winc_i18n::Locale::matching) {
                 winc_i18n::set_locale(locale);
+            }
+            #[cfg(target_env = "ohos")]
+            if native_libs.is_absolute() {
+                NATIVE_LIBS.get_or_init(|| native_libs.clone());
             }
             match Session::new(folder, *dark) {
                 Ok(session) => self.session = Some(session),

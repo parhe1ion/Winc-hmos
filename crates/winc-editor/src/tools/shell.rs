@@ -118,10 +118,7 @@ impl Shell {
     /// `resolving`。
     fn load(&self) -> Arc<Vars> {
         let vars = Arc::new(environment::resolve());
-        // 远端连接所用的 `ssh` 也要用登录 shell 环境中的代理套接字，与格式化共用这一次查询。
-        let socket = vars.iter().find(|(name, _)| name == "SSH_AUTH_SOCK");
-        winc_backend::remote::set_agent_socket(socket.map(|(_, value)| value.clone()));
-        winc_backend::remote::set_docker_environment(Arc::clone(&vars));
+        winc_backend::remote::set_login_environment(Arc::clone(&vars));
         let listing = Listing::read(path_value(&vars, cfg!(windows)));
         *self.listing() = Some(Arc::new(listing));
         *self.0.vars.write().unwrap_or_else(PoisonError::into_inner) = Some(vars.clone());
@@ -232,8 +229,9 @@ impl Shell {
 ///
 /// `TERM` 为 `linux` 时是在 Linux 的虚拟控制台登录后启动的图形会话：其中的程序都继承这个值，但
 /// 没有 `.zshrc` 等交互式 shell 的设置，不算从终端启动。
+/// 鸿蒙图形应用启动时也可能带有 `TERM=ansi`，仍需主动查询用户的登录 shell。
 pub fn started_from_terminal() -> bool {
-    std::env::var_os("TERM").is_some_and(|term| term != "linux")
+    !cfg!(target_env = "ohos") && std::env::var_os("TERM").is_some_and(|term| term != "linux")
 }
 
 /// 命令名是否按路径解析：含路径分隔符，或在 Windows 上含盘符前缀。

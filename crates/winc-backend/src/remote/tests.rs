@@ -282,28 +282,44 @@ fn a_command_that_outlives_its_limit_is_stopped() {
     assert!(started.elapsed() < limit);
 }
 
-/// `ssh` 使用登录 shell 环境中与本进程不同的 `SSH_AUTH_SOCK`，相同或没有时沿用本进程的。
+/// 本机命令使用同一份登录环境，桌面 SSH 只需补上不同的代理套接字。
 #[test]
 fn ssh_uses_the_agent_socket_of_the_login_shell() {
     let target = Target::new("alice@devbox").unwrap();
-    let socket = |target: &Target| {
-        let command = ssh_command(target, "server", Ssh::default());
-        (command.get_envs())
+    let socket = |command: &Command| {
+        command
+            .get_envs()
             .find(|(name, _)| *name == "SSH_AUTH_SOCK")
             .and_then(|(_, value)| value.map(OsString::from))
     };
-    assert_eq!(socket(&target), None);
+    let deploy = || ssh_command(&target, "server", Ssh::default());
+    assert_eq!(socket(&deploy()), None);
 
     let agent = OsString::from("/tmp/winc-test-agent.sock");
-    set_agent_socket(Some(agent.clone()));
-    assert_eq!(socket(&target), Some(agent));
-
-    if let Some(own) = std::env::var_os("SSH_AUTH_SOCK") {
-        set_agent_socket(Some(own));
-        assert_eq!(socket(&target), None);
+    let path = OsString::from("/home/alice/tools:/usr/bin");
+    set_login_environment(Arc::new(vec![
+        ("PATH".into(), path.clone()),
+        ("SSH_AUTH_SOCK".into(), agent.clone()),
+    ]));
+    assert_eq!(socket(&deploy()), Some(agent.clone()));
+    for name in ["ssh", "docker"] {
+        let command = login_command(name);
+        assert_eq!(command.get_program(), name);
+        assert_eq!(socket(&command), Some(agent.clone()));
+        assert!(
+            command
+                .get_envs()
+                .any(|(key, value)| key == "PATH" && value == Some(&path))
+        );
     }
-    set_agent_socket(None);
-    assert_eq!(socket(&target), None);
+    if let Some(own) = std::env::var_os("SSH_AUTH_SOCK") {
+        set_login_environment(Arc::new(vec![("SSH_AUTH_SOCK".into(), own)]));
+        assert_eq!(agent_socket(), None);
+    }
+    set_login_environment(Arc::new(vec![("PATH".into(), "/usr/bin".into())]));
+    assert_eq!(socket(&deploy()), None);
+    assert_eq!(socket(&login_command("ssh")), None);
+    *LOGIN_ENVIRONMENT.write().unwrap() = None;
 }
 
 #[cfg(unix)]

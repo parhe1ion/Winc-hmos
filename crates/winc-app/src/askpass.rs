@@ -480,8 +480,12 @@ impl Listener {
 
     /// 返回传给 `git` 的 askpass 配置；无法取得当前程序的路径时返回 `None`。
     pub fn askpass(&self) -> Option<Askpass> {
+        #[cfg(all(target_env = "ohos", feature = "embedded"))]
+        let program = crate::ohos::bundled_helper("winc-askpass")?;
+        #[cfg(not(all(target_env = "ohos", feature = "embedded")))]
+        let program = crate::shell_command::current_program().ok()?;
         Some(Askpass {
-            program: crate::shell_command::current_program().ok()?,
+            program,
             endpoint: self.endpoint.clone(),
             credential_helper: self.kept.is_some(),
         })

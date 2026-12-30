@@ -7,6 +7,63 @@ use std::path::{Path, PathBuf};
 use super::Entry;
 use crate::background::{REMOTE_TOGETHER, together};
 use crate::tools::shell::process::Cancel;
+use winc_backend::fs;
+
+/// 授权检查和 Git 必须使用同一个目标。Git 会保留路径首尾的空格，拒绝需要裁剪才能解析的路径。
+fn metadata_pointer(file: &Path, prefix: &str) -> Option<PathBuf> {
+    let (bytes, true) = fs::read_range(file, 0, fs::MAX_READ).ok()? else {
+        return None;
+    };
+    let path = std::str::from_utf8(&bytes)
+        .ok()?
+        .trim_end_matches(['\r', '\n'])
+        .strip_prefix(prefix)?;
+    if path.is_empty() || path.trim() != path || path.contains(['\r', '\n', '\0']) {
+        return None;
+    }
+    Some(file.parent()?.join(path))
+}
+
+/// 核实本机工作树使用的 Git 目录和共用目录。先检查指针所在位置，再读取下一层指针。
+/// `commondir` 通常是 `../..`，消除相对分量后还要核对原路径的真实位置，防止链接改变含义。
+pub fn repository_metadata_permitted(root: &Path, allowed: impl Fn(&Path) -> bool) -> bool {
+    let direct = |path: &Path| {
+        let target = fs::lexical_normalize(path);
+        !winc_backend::is_remote(path)
+            && allowed(&target)
+            && winc_config::files::canonicalize(path).is_ok_and(|real| real == target)
+    };
+    let dot = root.join(".git");
+    if !direct(&dot) {
+        return false;
+    }
+    let dir = if fs::is_dir(&dot) {
+        dot
+    } else {
+        if !fs::is_file(&dot) {
+            return false;
+        }
+        let Some(dir) = metadata_pointer(&dot, "gitdir: ") else {
+            return false;
+        };
+        if !direct(&dir) || !fs::is_dir(&dir) {
+            return false;
+        }
+        dir
+    };
+    if !fs::symlink_metadata(dir.join("HEAD")).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let pointer = dir.join("commondir");
+    match fs::symlink_metadata(&pointer) {
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        Ok(meta) => {
+            meta.is_file()
+                && metadata_pointer(&pointer, "")
+                    .is_some_and(|common| direct(&common) && fs::is_dir(common))
+        }
+    }
+}
 
 /// [`scan_repositories`] 最多查看的目录项数（个）：在后台运行，比 [`SCAN_ENTRIES`] 宽松，又不至于
 /// 在放着海量文件的目录里长时间读磁盘。

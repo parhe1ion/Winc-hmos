@@ -3,6 +3,57 @@
 use super::*;
 
 impl App {
+    /// 工作树的共用目录可以在当前工作区之外，但必须在系统授予的目录范围内。
+    pub(super) fn repository_check(
+        &self,
+    ) -> impl Fn(&Path) -> std::io::Result<()> + Send + Sync + use<> {
+        let embedded = self.is_embedded();
+        let check = self.tree_path_check();
+        #[cfg(feature = "embedded")]
+        let grants = self.host.as_ref().map(|host| host.authorized_roots());
+        move |root| {
+            if !embedded {
+                return Ok(());
+            }
+            check(root)?;
+            #[cfg(feature = "embedded")]
+            if !winc_backend::is_remote(root)
+                && !git::repository_metadata_permitted(root, |path| {
+                    grants.as_ref().is_some_and(|covers| covers(path)) || check(path).is_ok()
+                })
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    t!("workspace-file-authorization"),
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    /// 本机授权工作区向上查找时停在选择器打开的目录，且不跟随指向别处的 `.git` 链接。
+    pub(super) fn repository_finder(&self) -> impl Fn(&Path) -> Option<PathBuf> + Send + use<> {
+        let embedded = self.is_embedded();
+        let check = self.tree_path_check();
+        let repository = self.repository_check();
+        move |dir| {
+            if !embedded || winc_backend::is_remote(dir) {
+                check(dir).ok()?;
+                return git::find_root(dir);
+            }
+            for path in dir.ancestors() {
+                check(path).ok()?;
+                // 遇到未获授权的嵌套工作树时停止，避免误把操作交给外层仓库。
+                match winc_backend::fs::symlink_metadata(path.join(".git")) {
+                    Ok(_) => return repository(path).ok().map(|()| path.to_owned()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => return None,
+                }
+            }
+            None
+        }
+    }
+
     /// 在打开的目录下查找仓库的层数（`git.repositoryScanDepth`）。
     pub(crate) fn repository_scan_depth(&self) -> usize {
         let depth = self.config.repository_scan_depth;
@@ -77,12 +128,12 @@ impl App {
         else {
             return;
         };
-        let depth = self.repository_scan_depth();
+        let mut depth = self.repository_scan_depth();
         let cancel = Cancel::default();
         self.git.scan_running = Some(cancel.clone());
         let slot = Arc::clone(&self.git.scanned);
         let extra = self.extra_folders();
-        let added = self.git.edits.added.clone();
+        let mut added = self.git.edits.added.clone();
         let remote = winc_backend::is_remote(&dir);
         let mut known = Vec::new();
         if remote {
@@ -93,7 +144,12 @@ impl App {
                 known.push(root.clone());
             }
         }
-        let has_window = self.window.handle.is_some();
+        let has_window = self.has_ui();
+        // 授权工作区用不跟随链接的扫描检查子目录。深度为零时仍要检查第一层。
+        if self.is_embedded() && !remote {
+            depth = depth.max(1);
+        }
+        let check = self.tree_path_check();
         self.spawn_blocking_then(UserEvent::GitStatus, move || {
             let presence = git::repository_presence(&known);
             let missing: Vec<_> = known
@@ -101,7 +157,7 @@ impl App {
                 .zip(presence)
                 .filter_map(|(repo, present)| (present == Some(false)).then_some(repo))
                 .collect();
-            if check_only && missing.is_empty() {
+            if check(&dir).is_err() || check_only && missing.is_empty() {
                 if !cancel.is_cancelled() {
                     *slot.lock().unwrap_or_else(PoisonError::into_inner) =
                         Some(ScannedRepositories {
@@ -124,6 +180,7 @@ impl App {
                     }
                 }
             }
+            added.retain(|path| check(&path.join(".git")).is_ok());
             if !added.is_empty() {
                 let present = git::are_repositories(&added);
                 let present = added.into_iter().zip(present).filter(|(_, ok)| *ok);
@@ -313,11 +370,12 @@ impl App {
         }
         // 有窗口时界面线程只查打开的目录本身（极少次 `stat`），第一层子目录和手动添加仓库交由
         // 后台 `git_scan_repositories` 异步扫描，避免大目录（或刚 clone 完的仓库）阻塞渲染线程。
-        let has_window = self.window.handle.is_some();
+        let has_window = self.has_ui();
+        let find = self.repository_finder();
         let mut found = Vec::new();
         for folder in std::iter::once(dir.to_path_buf()).chain(self.extra_folders()) {
             let repos: Vec<PathBuf> = if has_window {
-                git::find_root(&folder).into_iter().collect()
+                find(&folder).into_iter().collect()
             } else {
                 git::find_repositories(&folder)
             };
@@ -332,9 +390,12 @@ impl App {
             .then_some(self.git.edits.added.iter())
             .into_iter()
             .flatten();
+        let check = self.repository_check();
         let earlier: Vec<PathBuf> = added
             .chain(self.git.repositories.iter())
-            .filter(|repo| !found.contains(repo) && !self.git_repository_removed(repo))
+            .filter(|repo| {
+                !found.contains(repo) && !self.git_repository_removed(repo) && check(repo).is_ok()
+            })
             .cloned()
             .collect();
         if !earlier.is_empty() {
@@ -458,7 +519,9 @@ impl App {
     /// 没有当前仓库或确认本机仓库已消失时另选仓库。远端仓库由后台核对。
     pub(super) fn git_root_stale(&self) -> bool {
         self.git.root.as_deref().is_none_or(|root| {
-            !winc_backend::is_remote(root) && git::repository_presence(&[root]) == [Some(false)]
+            !winc_backend::is_remote(root)
+                && (self.repository_check()(root).is_err()
+                    || git::repository_presence(&[root]) == [Some(false)])
         })
     }
 
@@ -526,7 +589,7 @@ impl App {
             });
             return;
         }
-        if let Some(root) = git::find_root(dir) {
+        if let Some(root) = self.repository_finder()(dir) {
             self.git_follow_root(root);
         }
     }

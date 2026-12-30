@@ -815,7 +815,7 @@ impl App {
                 t!("cmd-close-window"),
             ),
         };
-        if self.window.handle.is_some() {
+        if self.has_ui() {
             // macOS 上关闭最后一个窗口时窗口只是隐藏，终端继续运行：先显示窗口，确认框才可见。
             self.show_window();
             let shown = self.show_confirm(&message, detail, button, move |ok| {
@@ -947,7 +947,7 @@ impl App {
     fn confirm_terminal_close(&mut self, id: u16, busy: Option<String>, whole: bool) {
         let busy = busy.filter(|_| self.config.terminal_confirm_close != Some(false));
         if let Some(busy) = busy
-            && self.window.handle.is_some()
+            && self.has_ui()
         {
             let message = t!("terminal-close-confirm", name = busy);
             let detail = t!("terminal-close-confirm-detail");

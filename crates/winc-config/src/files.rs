@@ -11,6 +11,31 @@ pub use winc_backend::local::{create_temporary, replace_file, sync_dir, sync_fil
 /// 便携数据目录的名称，位于 `winc.exe` 所在的目录中（见 [`portable_dir`]）。
 const PORTABLE_DIR: &str = "data";
 
+#[cfg(target_env = "ohos")]
+static APP_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// 鸿蒙宿主启动时提供私有文件目录。登录 shell 的 HOME 只供用户工具使用。
+///
+/// # Errors
+///
+/// 目录不是本机绝对路径，或同一进程尝试改用另一个目录时返回错误。
+#[cfg(target_env = "ohos")]
+pub fn set_application_dir(path: &Path) -> std::io::Result<()> {
+    winc_backend::ensure_local(path)?;
+    if !path.is_absolute() || APP_DIR.get_or_init(|| path.to_owned()) != path {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(())
+}
+
+/// 配置、状态与缓存都位于同一目录下的平台。
+pub(crate) fn application_dir() -> Option<PathBuf> {
+    #[cfg(target_env = "ohos")]
+    return APP_DIR.get().cloned();
+    #[cfg(not(target_env = "ohos"))]
+    portable_dir()
+}
+
 /// 返回便携版的数据目录：Windows 上 `winc.exe` 所在的目录中有 `data` 目录时为该目录，否则为
 /// `None`。结果在首次调用时确定。
 ///
@@ -68,7 +93,7 @@ pub(crate) fn import_missing(into: &Path, sources: [(Option<PathBuf>, &str); 2])
 /// 返回 winc 的配置目录：便携版为便携数据目录（见 [`portable_dir`]），否则为用户目录中的配置
 /// 目录，规则与 [`config_path`](crate::config_path) 相同；无法确定用户目录时返回 `None`。
 pub(crate) fn config_dir() -> Option<PathBuf> {
-    portable_dir().or_else(user_config_dir)
+    application_dir().or_else(user_config_dir)
 }
 
 /// 返回存放可以随时删除的缓存的目录；无法确定用户目录时返回 `None`。目录不一定已经存在。
@@ -81,7 +106,7 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
 ///
 /// 便携版放在便携数据目录的 `cache` 中（见 [`portable_dir`]）。
 pub fn cache_dir() -> Option<PathBuf> {
-    if let Some(dir) = portable_dir() {
+    if let Some(dir) = application_dir() {
         return Some(dir.join("cache"));
     }
     let home = || std::env::var_os("HOME").map(PathBuf::from);

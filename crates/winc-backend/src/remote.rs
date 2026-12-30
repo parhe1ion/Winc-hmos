@@ -34,7 +34,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub use deploy::{Abort, ConnectError, Deploy, Program, Stage, encode_powershell};
-pub use docker::{Container, list_containers, set_docker_environment};
+pub use docker::{Container, list_containers};
 pub use forward::{
     Origin, PortForward, forward_manual, forward_port, is_loopback, open_port, port_forwards,
     stop_port_forward, stop_port_forwards,
@@ -1180,26 +1180,62 @@ pub fn allow_blocking<R>(work: impl FnOnce() -> R) -> R {
     result
 }
 
-/// 各个目标登录时使用的密钥文件，由 [`set_identity`] 登记。
-static IDENTITIES: Mutex<Option<HashMap<Target, String>>> = Mutex::new(None);
+#[derive(Clone)]
+enum Identity {
+    AsGiven(String),
+    Authorized(std::path::PathBuf),
+}
+
+/// 各个目标登录时使用的密钥文件。
+static IDENTITIES: Mutex<Option<HashMap<Target, Identity>>> = Mutex::new(None);
 
 /// 登记连接 `target` 时使用的密钥文件 `key`（`ssh -i`）；`None` 或空的路径去掉登记，由用户的
 /// `ssh` 配置和 agent 决定。此后为该目标构造的 `ssh` 命令都带上它。
 ///
 /// 路径原样交给 `ssh`，其中开头的 `~` 由 `ssh` 展开；这里不读取文件。
 pub fn set_identity(target: &Target, key: Option<&str>) {
+    let key = key
+        .filter(|key| !key.is_empty())
+        .map(|key| Identity::AsGiven(key.to_owned()));
+    register_identity(target, key);
+}
+
+/// 登记宿主已经核实授权的本机密钥。每次构造 SSH 命令时再次检查路径，避免沿用被替换的链接。
+pub fn set_authorized_identity(target: &Target, path: Option<&Path>) {
+    register_identity(target, path.map(|p| Identity::Authorized(p.to_path_buf())));
+}
+
+fn register_identity(target: &Target, key: Option<Identity>) {
     let mut keys = IDENTITIES.lock().unwrap_or_else(PoisonError::into_inner);
     let keys = keys.get_or_insert_default();
-    match key.filter(|key| !key.is_empty()) {
-        Some(key) => keys.insert(target.clone(), key.to_owned()),
+    match key {
+        Some(key) => keys.insert(target.clone(), key),
         None => keys.remove(target),
     };
 }
 
-/// 返回为 `target` 登记的密钥文件（见 [`set_identity`]）。
+/// 返回为 `target` 登记的密钥文件。宿主授权的文件必须仍是原路径下的普通文件。
 pub fn identity(target: &Target) -> Option<String> {
-    let keys = IDENTITIES.lock().unwrap_or_else(PoisonError::into_inner);
-    keys.as_ref()?.get(target).cloned()
+    let key = IDENTITIES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()?
+        .get(target)?
+        .clone();
+    match key {
+        Identity::AsGiven(key) => Some(key),
+        Identity::Authorized(path) => {
+            if !path.is_absolute() || crate::is_remote(&path) {
+                return None;
+            }
+            #[allow(clippy::disallowed_methods, reason = "只核实宿主已授权的本机密钥文件")]
+            let real = std::fs::canonicalize(&path).ok()?;
+            if real != path || !crate::fs::is_file(&path) {
+                return None;
+            }
+            path.into_os_string().into_string().ok()
+        }
+    }
 }
 
 /// 各个目标上用户设置的环境变量（变量名和值）。
@@ -1274,7 +1310,8 @@ static SHARED: Mutex<Vec<Target>> = Mutex::new(Vec::new());
 /// `~/.ssh` 只有用户本人可以进入，套接字由 `ssh` 以只有本人可以访问的权限创建。不支持连接
 /// 复用的系统、目录不存在或路径放不进套接字地址时返回 `None`，这时不复用。
 fn control_path() -> Option<String> {
-    if !cfg!(unix) {
+    // 鸿蒙应用无法在 ~/.ssh 创建 Unix 套接字，远程终端通过 winc-server 复用连接。
+    if !cfg!(unix) || cfg!(target_env = "ohos") {
         return None;
     }
     let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join(".ssh");
@@ -1352,30 +1389,48 @@ fn output_within(command: &mut Command, timeout: Duration) -> Option<Vec<u8>> {
     status?.success().then_some(output)
 }
 
-/// 用户登录 shell 的环境中的 `SSH_AUTH_SOCK`，见 [`set_agent_socket`]。
-static AGENT_SOCKET: std::sync::RwLock<Option<OsString>> = std::sync::RwLock::new(None);
+/// 同一次登录 shell 查询得到的本机环境，供 SSH、Docker 和终端共用。
+type LoginEnvironment = Arc<Vec<(OsString, OsString)>>;
+static LOGIN_ENVIRONMENT: std::sync::RwLock<Option<LoginEnvironment>> =
+    std::sync::RwLock::new(None);
 
-/// 记下用户登录 shell 的环境中的 `SSH_AUTH_SOCK`（没有时为 `None`），此后启动的 `ssh` 使用它。
-///
-/// 从图形界面启动的应用继承的是系统给出的代理套接字，Bitwarden、1Password、Secretive 等的
-/// 套接字写在 shell 的启动文件里，只有登录 shell 的环境中才有。
-pub fn set_agent_socket(socket: Option<OsString>) {
-    *AGENT_SOCKET.write().unwrap_or_else(PoisonError::into_inner) =
-        socket.filter(|socket| !socket.is_empty());
+/// 取到或刷新登录 shell 环境时，整体替换，避免程序搜索路径和代理套接字来自不同查询。
+pub fn set_login_environment(vars: LoginEnvironment) {
+    *LOGIN_ENVIRONMENT
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = Some(vars);
 }
 
-/// 返回 [`set_agent_socket`] 记下的套接字；没有记下，或与本进程的 `SSH_AUTH_SOCK` 相同时返回
-/// `None`，此时 `ssh` 沿用本进程的环境。
-pub fn agent_socket() -> Option<OsString> {
-    let socket = AGENT_SOCKET
+fn login_environment() -> Option<LoginEnvironment> {
+    LOGIN_ENVIRONMENT
         .read()
         .unwrap_or_else(PoisonError::into_inner)
-        .clone()?;
-    (std::env::var_os("SSH_AUTH_SOCK").as_ref() != Some(&socket)).then_some(socket)
+        .clone()
 }
 
-/// 返回不带参数的 `ssh` 命令：不弹出控制台窗口，并使用登录 shell 环境中的代理套接字。
+/// 登录 shell 设置了与本进程不同的 SSH 代理套接字时返回该路径。
+pub fn agent_socket() -> Option<OsString> {
+    let vars = login_environment()?;
+    let (_, socket) = vars.iter().find(|(name, _)| name == "SSH_AUTH_SOCK")?;
+    (!socket.is_empty() && std::env::var_os("SSH_AUTH_SOCK").as_ref() != Some(socket))
+        .then(|| socket.clone())
+}
+
+/// 使用与本机 Git 相同的登录环境，按名称查找程序。尚未取得时继承进程环境。
+fn login_command(name: &str) -> Command {
+    let mut command = Command::new(name);
+    if let Some(vars) = login_environment() {
+        command.env_clear().envs(vars.iter().map(|(k, v)| (k, v)));
+    }
+    hide_console(&mut command);
+    command
+}
+
+/// `ssh -G` 和实际连接使用同一程序。鸿蒙应用的初始环境缺少用户在 `HiShell` 中配置的路径。
 fn ssh_program() -> Command {
+    if cfg!(target_env = "ohos") {
+        return login_command("ssh");
+    }
     let mut command = Command::new("ssh");
     hide_console(&mut command);
     if let Some(socket) = agent_socket() {

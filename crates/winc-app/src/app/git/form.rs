@@ -1473,9 +1473,14 @@ impl App {
 
     /// 目录按钮选好了目录：工作树建在它下面，克隆到它下面，新建的插件目录也建在它下面。
     pub(in crate::app) fn worktree_folder_picked(&mut self, folder: PathBuf) {
+        let embedded = self.is_embedded();
         if let Some(dialog) = &mut self.overlays.form_dialog
-            && dialog.folder.as_ref() != Some(&folder)
+            && (dialog.folder.as_ref() != Some(&folder) || embedded)
         {
+            // 同一路径也可能刚刚重新授权，不能继续显示上次的失效提示。
+            if embedded && let FormKind::Clone(form) = &mut dialog.kind {
+                *form = Default::default();
+            }
             dialog.folder = Some(folder);
             dialog.error = None;
         }

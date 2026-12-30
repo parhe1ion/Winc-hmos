@@ -159,7 +159,8 @@ impl App {
         let target = to.as_deref().or(doc.path.as_deref());
         #[cfg(feature = "embedded")]
         if let Some(host) = &self.host
-            && !target.is_some_and(|path| host.permits(path, saved_as))
+            && !target
+                .is_some_and(|path| winc_backend::is_remote(path) || host.permits(path, saved_as))
         {
             self.notify(NoticeKind::Error, t!("workspace-file-authorization"));
             return false;
@@ -174,6 +175,7 @@ impl App {
             return false;
         }
         let user_config = target.is_some_and(|path| self.is_user_config(path));
+        let checked = self.is_embedded() && !target.is_some_and(winc_backend::is_remote);
         if user_config && !self.check_user_config_encoding(doc.encoding) {
             return false;
         }
@@ -231,7 +233,6 @@ impl App {
             }
             return true;
         }
-        let checked = self.is_embedded();
         let Some(doc) = self.editor.document_mut(id) else {
             return false;
         };

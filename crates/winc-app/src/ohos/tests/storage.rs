@@ -1048,6 +1048,61 @@ fn stale_desktop_state_does_not_grant_access_or_restore_a_revoked_file() {
 }
 
 #[test]
+fn embedded_ssh_restores_offline_edits_as_drafts_without_opening_the_host() {
+    let (_dir, private) = sandbox();
+    let target = winc_backend::Target::new("offline-ssh").unwrap();
+    let mut s = fresh(&private);
+    new(&mut s);
+    input(&mut s, "未保存的远端内容");
+    let file = winc_backend::virtual_path(&target, b"/workspace/file.txt");
+    s.desktop.editor_mut().active_mut().unwrap().path = Some(file);
+    shutdown(s);
+
+    let restored = fresh(&private);
+    assert_eq!(content(&restored), "未保存的远端内容");
+    assert!(active(&restored).is_dirty());
+    assert!(active(&restored).path.is_none());
+    assert!(!winc_backend::remote::is_connected(&target));
+}
+
+#[test]
+fn authorized_nested_clone_directory_is_checked_again_on_restore() {
+    let (_dir, base) = sandbox();
+    let private = base.join("private");
+    let parent = base.join("repositories");
+    let child = parent.join("clone");
+    fs::create_dir_all(&child).unwrap();
+    let mut s = fresh(&private);
+    folder(&mut s, &parent);
+    s.desktop.folder(&child).unwrap();
+    shutdown(s);
+
+    let (mut restored, _) = boot(&private);
+    send(
+        &mut restored,
+        Event::Restore {
+            grants: vec![grant(&parent)],
+        },
+    );
+    assert_eq!(restored.desktop.editor().root(), Some(child.as_path()));
+    shutdown(restored);
+
+    #[cfg(unix)]
+    {
+        fs::remove_dir(&child).unwrap();
+        std::os::unix::fs::symlink(&private, &child).unwrap();
+        let (mut restored, _) = boot(&private);
+        rejected(
+            &mut restored,
+            Event::Restore {
+                grants: vec![grant(&parent)],
+            },
+        );
+        assert!(restored.desktop.editor().root().is_none());
+    }
+}
+
+#[test]
 fn upper_case_input_in_project_search_keeps_focus_but_two_shift_taps_open_files() {
     let (_dir, base) = sandbox();
     let root = base.join("仓库");

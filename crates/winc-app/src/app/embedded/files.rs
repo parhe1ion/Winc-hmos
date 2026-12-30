@@ -2,6 +2,7 @@
 
 use super::*;
 use std::io;
+use std::sync::Arc;
 
 /// 系统需要弹出的文件选择器。
 pub enum FilePanel {
@@ -17,6 +18,7 @@ pub enum FilePanel {
 pub(super) struct Access {
     files: Vec<PathBuf>,
     roots: Vec<PathBuf>,
+    active: Arc<()>,
 }
 
 impl Host {
@@ -27,15 +29,52 @@ impl Host {
         }
     }
 
+    /// 仅按选择器登记的目录判断范围，供表单展示使用，不访问磁盘。
+    pub(in crate::app) fn covers_folder(&self, path: &Path) -> bool {
+        Self::covered(&self.files.roots, path)
+    }
+
+    fn covered(roots: &[PathBuf], path: &Path) -> bool {
+        path.is_absolute()
+            && !winc_backend::is_remote(path)
+            && !path
+                .components()
+                .any(|part| part == std::path::Component::ParentDir)
+            && roots.iter().any(|root| path.starts_with(root))
+    }
+
+    /// 后台任务只使用排队时已有的目录授权。撤销授权后，旧任务也不能继续使用。
+    pub(in crate::app) fn authorized_roots(&self) -> impl Fn(&Path) -> bool + Send + Sync + use<> {
+        let active = Arc::downgrade(&self.files.active);
+        let roots = self.files.roots.clone();
+        move |path| active.upgrade().is_some() && Self::covered(&roots, path)
+    }
+
+    /// 授权目录中克隆出的仓库也可以直接打开。单文件授权不授予父目录访问权。
+    pub(in crate::app) fn permits_folder(&self, path: &Path) -> bool {
+        self.covers_folder(path) && Self::direct_path(path, false) && winc_backend::fs::is_dir(path)
+    }
+
     /// 目录授权不延伸到链接指向的目标。文件可能已在另一个进程中被替换。
     pub(in crate::app) fn permits(&self, path: &Path, create: bool) -> bool {
-        if !path.is_absolute()
-            || winc_backend::is_remote(path)
-            || !(self.files.files.iter().any(|p| p == path)
-                || self.files.roots.iter().any(|root| path.starts_with(root)))
-        {
-            return false;
-        }
+        let file = path.is_absolute()
+            && !winc_backend::is_remote(path)
+            && self.files.files.iter().any(|p| p == path);
+        (file || self.covers_folder(path)) && Self::direct_path(path, create)
+    }
+
+    /// 排队的任务只持有授权的弱引用。执行前重新检查授权和目标，包含新建目录的父目录。
+    pub(in crate::app) fn folder_check(
+        &self,
+        path: &Path,
+        create: bool,
+    ) -> impl FnOnce() -> bool + Send + use<> {
+        let authorized = self.authorized_roots();
+        let path = path.to_owned();
+        move || authorized(&path) && Self::direct_path(&path, create)
+    }
+
+    fn direct_path(path: &Path, create: bool) -> bool {
         let real =
             |p: &Path| winc_config::files::canonicalize(p).is_ok_and(|resolved| resolved == p);
         real(path)
@@ -82,12 +121,17 @@ impl Embedded {
         };
         host.panel = None;
         if let Some(path) = &path {
-            if !host.permits(path, true) {
-                self.app.on_picked(pick, None);
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
             if matches!(pick, Pick::OpenFolder | Pick::FolderOf(_)) {
                 return self.folder(path);
+            }
+            let permitted = if pick.chooses_folder() {
+                host.permits_folder(path)
+            } else {
+                host.permits(path, pick.saves_file())
+            };
+            if !permitted {
+                self.app.on_picked(pick, None);
+                return Err(io::ErrorKind::PermissionDenied.into());
             }
             if matches!(pick, Pick::Open) {
                 self.app.open_path(path);
@@ -108,39 +152,56 @@ impl Embedded {
             .app
             .host
             .as_ref()
-            .is_some_and(|host| host.files.roots.iter().any(|root| root == path))
+            .is_some_and(|host| host.permits_folder(path))
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        self.app.open_authorized_folder(path)?;
+        if self.app.editor.root().is_some_and(winc_backend::is_remote)
+            || self.app.has_local_terminal()
+        {
+            self.app.switch_folder(path);
+        } else {
+            self.app.open_authorized_folder(path)?;
+        }
         self.app.request_redraw();
         Ok(())
     }
 
-    /// 结束授权前关闭已保存的文件、释放项目索引并清除历史。保留未命名草稿。
+    /// 结束本机授权前关闭已保存的本机文件、释放项目索引并清除本机历史。保留草稿和远程工作区。
     pub fn forget(&mut self) -> bool {
-        if self
-            .app
-            .editor
-            .documents
-            .iter()
-            .any(|d| self.app.saving(d.id) || d.path.is_some() && d.is_dirty())
-        {
+        if self.app.has_local_terminal() {
             return false;
         }
-        let files: Vec<_> = self
-            .app
-            .editor
-            .documents
-            .iter()
-            .filter(|d| d.path.is_some())
-            .map(|d| d.id)
-            .collect();
+        let mut files = Vec::new();
+        for doc in &self.app.editor.documents {
+            if doc.path.as_deref().is_some_and(winc_backend::is_remote) {
+                continue;
+            }
+            if self.app.saving(doc.id) || doc.path.is_some() && doc.is_dirty() {
+                return false;
+            }
+            if doc.path.is_some() {
+                files.push(doc.id);
+            }
+        }
+        self.forget_ssh_identities();
+        self.app.cancel_local_clone();
         self.app.close_documents(&files);
-        self.app.close_folder_now();
-        self.app.history.files.clear();
-        self.app.state.places.clear();
-        self.app.state.sessions.clear();
+        if !self.app.editor.root().is_some_and(winc_backend::is_remote) {
+            self.app.close_folder_now();
+        }
+        self.app
+            .history
+            .files
+            .retain(|p| winc_backend::is_remote(p));
+        self.app
+            .state
+            .places
+            .retain(|(p, _)| winc_backend::is_remote(p));
+        self.app
+            .state
+            .sessions
+            .retain(|s| winc_backend::is_remote(&s.folder));
         self.app.state.standalone = None;
         if let Some(host) = &mut self.app.host {
             host.files = Access::default();
@@ -182,3 +243,6 @@ impl Embedded {
             && self.app.closing.approved.iter().any(|(doc, _)| *doc == id)
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests;
