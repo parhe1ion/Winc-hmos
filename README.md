@@ -4,23 +4,23 @@
 
 <h1 align="center">Winc-hmos</h1>
 
-<p align="center">Winc 的鸿蒙 PC 适配版 · Unofficial HarmonyOS PC port of <a href="https://github.com/DEEIX-AI/Winc">Winc</a></p>
-<p align="center">English · <a href="./README.zh-CN.md">简体中文</a> · <a href="./harmonyos/README.md">鸿蒙构建指南</a></p>
+<p align="center">面向 HarmonyOS PC 的 <a href="https://github.com/DEEIX-AI/Winc">Winc</a> 非官方适配版</p>
+<p align="center">简体中文 · <a href="./README.en.md">English</a> · <a href="./harmonyos/README.md">鸿蒙构建指南</a></p>
 
-This fork brings the desktop Rust and CPUI workspace to HarmonyOS PC. It adds native window and input handling, file access, a terminal, external Git, SSH workspaces and language servers. The editor, file tree, tabs and search UI are shared with the desktop editions.
+Winc-hmos 复用桌面版的 Rust 和 CPUI 工作区，包括编辑器、文件树、标签栏、搜索框和状态栏。鸿蒙端接入了原生窗口、输入法和文件授权，支持终端、外部 Git、SSH 远程开发和语言服务器。
 
-**Source preview · 2026-12-30** — Tested on a Huawei HAD-W32 and the 2in1 emulator. The target is ARM64, API 26. OpenHarmony has a separate build check only. There is no public signed HAP yet. The desktop downloads below are for the upstream project.
+**源码预览 · 2026 年 12 月 30 日**　已在华为 HAD-W32 和 2in1 模拟器上验证，目标为 ARM64、API 26。OpenHarmony 目前仅完成独立试编译。
 
-[Build and setup](harmonyos/README.md) · [Git and SSH](harmonyos/acceptance/git-ssh.md) · [LSP and example project](harmonyos/acceptance/lsp.md) · [Test coverage](harmonyos/TASKS.md)
+[构建与使用](harmonyos/README.md) · [Git 与 SSH](harmonyos/acceptance/git-ssh.md) · [LSP 验收与示例](harmonyos/acceptance/lsp.md) · [任务进度](harmonyos/TASKS.md)
 
-[![Winc workspace on the HarmonyOS 2in1 emulator, with the project tree and Cargo.toml open](harmonyos/acceptance/images/hmos-workspace.png)](harmonyos/acceptance/project.md)
+[![鸿蒙 2in1 模拟器上的 Winc 工作区，文件树和 Cargo.toml 已打开](harmonyos/acceptance/images/hmos-workspace.png)](harmonyos/acceptance/project.md)
 
-## Upstream Winc for macOS, Linux and Windows
+## 上游 Winc 桌面版
 
 <p align="center">
   <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
   <a href="https://discord.gg/6jd567tUkH"><img alt="Discord" src="https://img.shields.io/badge/Discord-Join-5865f2?logo=discord&logoColor=white" /></a>
-  <a href="https://winc.si/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
+  <a href="https://winc.si/zh-cn/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
@@ -28,207 +28,207 @@ This fork brings the desktop Rust and CPUI workspace to HarmonyOS PC. It adds na
 </p>
 
 <p align="center">
-  <a href="https://winc.si/downloads"><img alt="Download Winc" src="./.github/assets/download-en.svg" /></a>
+  <a href="https://winc.si/zh-cn/downloads"><img alt="下载 Winc" src="./.github/assets/download-zh.svg" /></a>
 </p>
 
-## Overview
+## 概述
 
-winc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It starts in about a tenth of a second, stays light with large files open, and responds to every keystroke and scroll at once.
+winc 是以 Rust 和自研界面库 [CPUI](https://github.com/DEEIX-AI/cpui) 构建的桌面编辑器：约 0.1 秒启动，打开大文件也保持轻量，每一次输入和滚动都即时响应。
 
-Winc is pronounced /wɪŋk/, like *wink*. 
+Winc 读作 /wɪŋk/，同 wink（眨眼）。
 
-A blink takes 100–400 ms; Winc goes from a cold start to its first frame in 95 ms, ready in the wink of an eye.
+一次眨眼约 100–400 毫秒，Winc 从冷启动到首帧显示只需 95 毫秒：眨眼之间，工作区已经就绪。
 
-| Measure | Result |
+| 指标 | 结果 |
 | --- | --- |
-| Cold start to first frame | 95 ms |
-| Memory with a 100 MB file open | 35 MB |
-| Opening a 3.9 GB file with 41 million lines | 154 ms |
-| Keystroke to frame | 1.0 ms |
-| Frame time while scrolling | 0.6 ms |
+| 冷启动到第一帧 | 95 ms |
+| 打开 100 MB 文件时的内存占用 | 35 MB |
+| 打开 3.9 GB、4100 万行的文件 | 154 ms |
+| 按键到画面更新 | 1.0 ms |
+| 滚动时每帧耗时 | 0.6 ms |
 
-Measured on macOS; results vary with hardware and system load.
+在 macOS 上测得，随硬件和系统负载略有不同。
 
-## Features
+## 功能
 
-| Area | Capabilities |
+| 方面 | 能力 |
 | --- | --- |
-| Editing | Multiple cursors, find and replace, split panes, native input methods, smooth scrolling in gigabyte-sized files, interactive color picker, and a Vim mode that also works in previews, the file tree, and Git logs |
-| Syntax | Highlighting for common programming, markup, data, and configuration languages, with lightweight go-to-definition and find usages that need no language server |
-| LSP | Language Server Protocol support with completions, hover, diagnostics, inlay hints, go-to-definition, find references, rename, and code actions, using built-in or project-selected servers |
-| Formatting | Whole-file formatting through rustfmt, Prettier, Black, Ruff, gofmt, and other external tools |
-| Preview | Live-editable Markdown with outline, math, and Mermaid diagrams, plus images, SVG, PDF and LaTeX (macOS and Windows, and PDF on Linux with poppler-utils), Word documents, and spreadsheets, with the source one click away |
-| Git | Multi-repository support, worktrees, side-by-side diffs with word-level highlights, all uncommitted changes in one tab, staging area or checkbox commits, hunk staging, push, commit graph with branch tree and working-tree comparison, and blame |
-| Project | A file tree, quick open, and project search that follows `.gitignore` and `files.exclude`, in the sidebar or a dialog, with results as a list or a tree |
-| Terminal | An integrated terminal with split panes, tab groups, independent light/dark theme, and automatic project Python environments; save run configurations in `.winc/run.json`, or run the current Python or shell script in the terminal |
-| Remote | SSH remote: edit, search, format, use Git, and open terminals in folders on Linux, macOS and Windows hosts; on Windows, open folders in WSL distributions |
-| Plugins | Extensible plugin system for custom commands, themes, languages, and language servers |
-| Interface | Built-in light and dark themes, custom themes from JSON files, and a complete interface in English, Simplified Chinese, and Traditional Chinese |
-| Modules | Git, the terminal, SSH remote, LSP, and plugins can each be turned off; the start page sets up appearance, theme, language, and modules on first launch |
-| Updates | Signed in-app updates on all three platforms, with the release notes shown after each update |
+| 编辑 | 多光标、查找替换、拆分窗格、系统输入法、GB 级文件中流畅滚动、交互式颜色选择器，以及可用于预览、文件树和 Git 日志的 Vim 模式 |
+| 语法 | 常见编程语言、标记语言、数据和配置格式的高亮，以及不依赖语言服务器的跳转定义和查找用法 |
+| LSP | 语言服务器协议支持：补全、悬停提示、诊断、内联提示、跳转定义、查找引用、重命名和代码操作，支持内置及项目级自定义服务器 |
+| 格式化 | 调用 rustfmt、Prettier、Black、Ruff、gofmt 等外部工具格式化整个文件 |
+| 预览 | 支持实时编辑、大纲、公式和 Mermaid 图的 Markdown 预览，以及图片、SVG、PDF 和 LaTeX（macOS 和 Windows；Linux 上预览 PDF 需安装 poppler-utils）、Word 文档、表格，随时切回源代码 |
+| Git | 多仓库与工作树支持、并排差异（词级高亮）、在一个标签页中查看全部未提交的更改、暂存区或勾选提交、按块暂存、推送、含分支树与工作区对比的提交图、逐行追溯 |
+| 项目 | 文件树、快速打开、遵循 `.gitignore` 与 `files.exclude` 的项目搜索，可在侧栏或对话框中使用，结果以列表或树形显示 |
+| 终端 | 内置终端，支持拆分窗格、标签页组、独立浅/深色主题，自动加载项目内的 Python 虚拟环境；在 `.winc/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
+| 远程 | SSH 远程：在 Linux、macOS 和 Windows 主机的目录中编辑、搜索、格式化、使用 Git 和终端；Windows 上可打开 WSL 发行版中的目录 |
+| 插件 | 可扩展插件系统，支持自定义命令、主题、语言和语言服务器 |
+| 界面 | 多套内置浅色和深色主题，支持用 JSON 文件自定义主题，完整的英文、简体中文和繁体中文界面 |
+| 模块 | Git、终端、SSH 远程、LSP 和插件均可单独关闭；首次启动时在开始页设置外观、主题、语言和模块 |
+| 更新 | 三个平台都有签名的应用内更新，更新后可在应用内查看更新日志 |
 
-On touchscreens, tap to press buttons and place the caret, double-tap to select a word, swipe to scroll, drag scrollbars and dividers, and hold for 500 ms to open the context menu. On Windows, the title bar and window edges also respond to touch, with the same snapping as the mouse.
+触摸屏上可点按按钮和定位光标、双击选词、滑动滚动、拖动滚动条和分隔条，长按 500 毫秒打开右键菜单。Windows 上的标题栏和窗口边缘也支持触摸操作，吸附效果与鼠标一致。
 
-Image, SVG, and PDF previews zoom with Ctrl (⌘ on macOS) and the wheel, a pinch, or Ctrl/⌘ with `+`, `-`, and `0`, keeping the point under the pointer in place. Scroll or drag to pan, and double-click to fit the window again.
+图片、SVG 和 PDF 预览可按住 Ctrl（macOS 为 ⌘）滚动、双指捏合，或按 Ctrl/⌘ 加 `+`、`-`、`0` 缩放，鼠标所指的位置保持不动。放大后滚动或拖动查看，双击恢复适应窗口。
 
-To use Pyright for Python in one project, put `{"lsp":{"select":{"python":"pyright-langserver"}}}` in that folder’s `.winc/config.json`. Choose a program name from the language’s configured commands, or from its built-in servers if no commands are configured. To use the server installed in the project’s own environment (`.venv`, `node_modules/.bin`, and similar), use `"environment"` as the value. Winc asks for confirmation before starting the selected server. If the name isn’t recognised, Winc falls back to the default server and shows a warning.
+要让某个项目的 Python 文件使用 Pyright，可在该目录的 `.winc/config.json` 中写入 `{"lsp":{"select":{"python":"pyright-langserver"}}}`。程序名从该语言已配置的命令中选，未配置命令时可选内置服务器。要使用项目自己环境中安装的服务器（`.venv`、`node_modules/.bin` 等），可将值写为 `"environment"`。首次启动选中的服务器时，Winc 会请你确认。名称无法识别时，Winc 自动改用默认服务器并显示警告。
 
-Some language servers return commands for code actions on save. To allow specific commands on manual saves, add their exact names to the server entry in your user settings, for example `{"lsp":{"servers":{"dart":{"commandsOnSave":["dart.edit.fixAll","dart.edit.organizeImports"]}}}}`. Only enable commands you trust. Winc restricts edits requested through the protocol to the saved document, but a command can have other side effects. Project settings cannot grant permission. Auto-save does not run these commands.
+有些语言服务器在保存时返回命令来修复问题或整理导入。要允许手动保存时执行特定命令，在用户设置中按服务器填写完整命令名，例如 `{"lsp":{"servers":{"dart":{"commandsOnSave":["dart.edit.fixAll","dart.edit.organizeImports"]}}}}`。请只允许可信的命令。Winc 将服务器通过协议请求的编辑限制在当前保存的文档中，但命令本身可能有其他副作用。项目设置不能授权，自动保存不执行这些命令。
 
-Open **Settings › Plugins › Browse** to get the official Winc plugin list. Winc downloads the listed commit from GitHub, verifies the selected plugin’s files, and installs only that plugin. Updates follow the versions in the list.
+在「设置 › 插件 › 浏览」中从 Winc 官方获取插件列表。安装时，Winc 从 GitHub 下载列表指定的提交，校验所选插件的文件，仅安装这个插件。通过列表安装的插件按收录版本检查更新。
 
-For manual installation, choose **Add Plugin** and select a Git URL, a folder or a ZIP archive. A repository keeps its plugins in `plugins/<directory>/plugin.json`. You can select the repository, its `plugins/` folder or an individual plugin folder. GitHub source ZIPs are also supported. When a source contains several plugins, choose which ones to install. Plugins installed from a Git URL check for updates on the repository’s default branch. Folder and ZIP installations are updated by installing a new copy.
+手动安装时，在「添加插件」中选择 Git 地址、文件夹或 ZIP 压缩包。仓库中的插件位于 `plugins/<目录>/plugin.json`，可以选择仓库根目录、其中的 `plugins/` 目录或单个插件目录，也支持 GitHub 源码 ZIP。来源包含多个插件时，可选择需要安装的插件。从 Git 地址安装的插件按仓库默认分支检查更新，文件夹和 ZIP 安装通过重新安装新副本更新。
 
-## Platforms
+## 平台
 
-| Platform | Requirements | Package |
+| 平台 | 要求 | 安装包 |
 | --- | --- | --- |
-| macOS | macOS 11 or later, Apple silicon or Intel | Disk image, Homebrew |
-| Linux | x86_64 or ARM64, glibc 2.28 or later, X11 or Wayland | AppImage, deb, rpm, Arch repository |
-| Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP, winget, Scoop |
+| macOS | macOS 11 及以上，Apple 芯片或 Intel | 磁盘映像、Homebrew |
+| Linux | x86_64 或 ARM64，glibc 2.28 及以上，X11 或 Wayland | AppImage、deb、rpm、Arch 软件源 |
+| Windows | Windows 10 1809 及以上，x86_64 或 ARM64 | NSIS、MSI、便携 ZIP、winget、Scoop |
 
-Download winc from [winc.si](https://winc.si/downloads); every version is on [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases). winc is developed and tested mainly on macOS.
+可从 [winc.si](https://winc.si/zh-cn/downloads) 下载，所有版本见 [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases)。winc 主要在 macOS 上开发和测试。
 
-On macOS, winc is also available through Homebrew, and Homebrew installs update in the app.
+macOS 上也可以通过 Homebrew 安装，安装的版本在应用内更新。
 
 ```sh
 brew install --cask winc
 ```
 
-On Windows, winc is also available through winget and Scoop. winget installs update in the app; Scoop installs update with `scoop update winc`.
+Windows 上也可以通过 winget 或 Scoop 安装。winget 安装的版本在应用内更新，Scoop 安装的版本用 `scoop update winc` 更新。
 
 ```powershell
 winget install DEEIX-AI.Winc
 scoop bucket add extras; scoop install extras/winc
 ```
 
-On Arch Linux and Arch-based distributions such as CachyOS and Omarchy (x86_64), install winc from the official repository; it then updates with `sudo pacman -Syu`.
+在 Arch Linux 及 CachyOS、Omarchy 等基于 Arch 的发行版（x86_64）上，可从官方软件源安装 winc，之后随 `sudo pacman -Syu` 更新。
 
 ```bash
 sudo pacman -S winc
 ```
 
-To use the signed winc repository instead, which also serves Arch Linux ARM (aarch64), run this command. It adds the repository ahead of the others so that pacman installs and updates winc from it; running it again reorders an earlier setup.
+也可以改用 winc 的签名软件源，它同时提供 Arch Linux ARM（aarch64）的包。以下命令添加该软件源并排在其他软件源之前，使 pacman 从中安装和更新 winc；已添加过的再运行一次即可调整顺序。
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
 ```
 
-The portable ZIP keeps settings and state in the `data` folder beside `winc.exe`. Without that folder, they are kept in the user profile.
+便携 ZIP 把设置和状态保存在 `winc.exe` 旁边的 `data` 目录中，没有该目录时保存在用户目录中。
 
-## Command Line
+## 命令行
 
 ```bash
-winc .                  # open the current folder
-winc -a .               # add the current folder to the current window
-winc file.rs:12:5       # open a file at a line and column
-winc file.rs 12 5       # line and column as separate arguments (existing paths take priority)
-winc --wait file        # wait until the tab closes, for example as the Git editor
-cargo build 2>&1 | winc -   # read standard input
+winc .                  # 打开当前目录
+winc -a .               # 将当前目录添加到当前窗口
+winc file.rs:12:5       # 打开文件并跳到指定的行和列
+winc file.rs 12 5       # 行列号也可分开写，与已有文件或目录同名时优先按路径打开
+winc --wait file        # 等标签页关闭后再退出，例如作为 Git 的编辑器
+cargo build 2>&1 | winc -   # 读取标准输入
 ```
 
-Homebrew, the Windows installers, winget, Scoop, and the deb, rpm, and Arch packages put `winc` on `PATH`; the portable ZIP does not. On macOS, choose **Winc → Install winc Command…** in the menu bar or run **Shell Command: Install winc Command** from the command palette; for the AppImage, use the command palette.
+Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会把 `winc` 加入 `PATH`，便携 ZIP 不会。macOS 上在菜单栏选择「Winc → 安装 winc 命令…」，或在命令面板中运行「Shell 命令：安装 winc 命令」；AppImage 请使用命令面板。
 
-On macOS the app is launched by the system and does not inherit the environment of your shell. Run `winc --new-instance` to keep it.
+macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `winc --new-instance`。
 
-## Building from Source
+## 从源代码构建
 
-winc builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain automatically.
+需要 Rust 1.99.1，`rust-toolchain.toml` 会自动选用工具链。
 
 ```bash
-cargo run --release                 # build and run
-cargo run --release -- <path>       # open a file or folder
+cargo run --release                 # 构建并运行
+cargo run --release -- <路径>        # 打开文件或目录
 ```
 
-For versioning, signing configuration and release workflows, see [Releasing winc](release/README.md).
+版本同步、签名配置和发布流程见[发布说明](release/README.md)。
 
-## Development
+## 开发
 
 ```bash
-cargo xtask test                    # test the crates changed since HEAD on macOS and Linux
-cargo xtask test --all              # test the whole workspace on macOS and Linux
+cargo xtask test                    # 在 macOS 和 Linux 上只测和 HEAD 相比改动涉及的 crate
+cargo xtask test --all              # 在 macOS 和 Linux 上测试整个 workspace
 cargo clippy --workspace --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-cargo xtask bench                   # measure startup, memory, and scrolling against budgets
+cargo xtask bench                   # 测启动、内存、滚动，对照性能预算
 ```
 
-On Windows, use `cargo test --workspace --locked --no-fail-fast` to test the whole workspace.
+在 Windows 上，运行 `cargo test --workspace --locked --no-fail-fast` 测试整个 workspace。
 
-The interface is written in Rust and rendered on the CPU by [CPUI](https://github.com/DEEIX-AI/cpui)'s `cpui-render`. macOS, Windows, and Linux use winit for window management. On macOS, frames are written directly to an IOSurface. The experimental [HarmonyOS PC port](harmonyos/README.md) hosts the same workspace in an XComponent on HarmonyOS PC.
+界面由 Rust 编写，[CPUI](https://github.com/DEEIX-AI/cpui) 的 `cpui-render` 在 CPU 上绘制工作区。macOS、Windows 和 Linux 使用 winit 窗口。[鸿蒙 PC 适配版](harmonyos/README.md)在鸿蒙 PC 上使用 XComponent 承载同一个工作区。
 
-The workspace is split into crates by responsibility:
+代码按 crate 分层：
 
-| Crate | Responsibility |
+| crate | 职责 |
 | --- | --- |
-| `winc-core` | Text, editing, undo, and diffing, independent of the interface |
-| `winc-syntax` | Syntax highlighting: built-in `limn` grammars and runtime hybrid-DFA language definitions |
-| `winc-search` | Project search, `.gitignore` and `files.exclude` filtering, and background search workers |
-| `winc-lsp` | Language Server Protocol client, server lifecycle, and protocol types |
-| `winc-editor` | Editor logic: documents, file tree, Git, and formatting |
-| `winc-emoji` | Emoji metadata and lookup tables |
-| `winc-vim` | Vim mode without the interface: key notation, the command table, parsing, and evaluation |
-| `winc-backend` | File system access for local paths and for paths on remote hosts |
-| `winc-server` | The server process that runs on a remote host and serves file operations over SSH |
-| `winc-watch` | Watches folders on the machine that holds them (WSL distributions, remote hosts) |
-| `winc-preview` | Previews for images, SVG, Markdown, PDF, Word documents, and spreadsheets |
-| `winc-typeset` | Layout for the Markdown preview |
-| `winc-pty` | Terminal emulation and the pseudo-terminal helper process |
-| `winc-config` | Configuration and state files |
-| `winc-i18n` | Interface strings (Fluent bundles) |
-| `winc-version` | The product version, read from the `VERSION` file |
-| `winc-app` | The application: windows, events, and views |
-| `winc` | The executable's entry point, which only calls into `winc-app` |
-| `winc-ohos` | The native HarmonyOS window's C interface, which only calls into `winc-app` |
-| `xtask` | Development automation: tests, benchmarks, and packaging |
+| `winc-core` | 文本、编辑、撤销、差异等与界面无关的基础 |
+| `winc-syntax` | 语法高亮：内置 `limn` 语法与运行时混合 DFA 语言定义 |
+| `winc-search` | 项目搜索、`.gitignore` 与 `files.exclude` 过滤、后台搜索工作线程 |
+| `winc-lsp` | 语言服务器协议客户端、服务生命周期与协议类型 |
+| `winc-editor` | 文档、文件树、Git、格式化等编辑器逻辑 |
+| `winc-emoji` | Emoji 元数据与查找表 |
+| `winc-vim` | Vim 模式的无界面部分：按键记法、命令表、命令的解析与求值 |
+| `winc-backend` | 文件系统的访问入口，区分本机路径与远端主机上的路径 |
+| `winc-server` | 运行在远端主机上的服务进程，经 SSH 为本机执行文件操作 |
+| `winc-watch` | 在文件所在的机器上监视目录（WSL 发行版内、远端主机上） |
+| `winc-preview` | 图片、SVG、Markdown、PDF、Word 文档、表格预览 |
+| `winc-typeset` | Markdown 预览的排版 |
+| `winc-pty` | 终端仿真和伪终端的辅助进程 |
+| `winc-config` | 配置和状态文件 |
+| `winc-i18n` | 界面文案（Fluent 语言包） |
+| `winc-version` | 产品版本号，取自 `VERSION` 文件 |
+| `winc-app` | 应用本体：窗口、事件、各个界面 |
+| `winc` | 可执行文件的入口，只调用 `winc-app` |
+| `winc-ohos` | 鸿蒙原生窗口的 C 接口，只调用 `winc-app` |
+| `xtask` | 开发自动化：测试、基准、打包 |
 
-## Contributing
+## 参与贡献
 
-Contributions are welcome. Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md) before you open a pull request, and open it against the `dev` branch. All contributors sign the [Contributor License Agreement](.github/CLA.md) and follow the [Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
+欢迎贡献。提交合并请求前请阅读 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，合并请求请提到 `dev` 分支。所有贡献者都要签署[贡献者许可协议](.github/CLA.md)，并遵守[行为准则](.github/CODE_OF_CONDUCT.md)。报告安全漏洞见 [SECURITY.md](.github/SECURITY.md)。
 
-## Sponsorship
+## 赞助
 
-Winc is free and open source. Thank you to every sponsor: your support goes into developing and maintaining Winc.
+Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 的开发与维护。
 
-- **Individuals:** monthly on Afdian, or once with WeChat Pay
-- **Companies:** open to sponsorship and partnerships; please say what you have in mind when you write
-- **Infrastructure:** CI runners, servers and other resources
+- **个人**：爱发电按月支持，或微信扫码赞赏
+- **企业**：接受赞助与合作，来信请注明来意
+- **基础设施**：提供 CI 运行器、服务器等资源
 
-To sponsor as an individual, visit [winc.si/sponsor](https://winc.si/sponsor), or:
+个人赞助请前往官方页面 [winc.si/sponsor](https://winc.si/sponsor)，或：
 
 <details>
-<summary>Afdian and WeChat Pay</summary>
+<summary>爱发电与微信赞赏码</summary>
 <br>
 
-Afdian: [afdian.com/a/chenyme](https://afdian.com/a/chenyme)
+爱发电：[afdian.com/a/chenyme](https://afdian.com/a/chenyme)
 
-<img src="https://winc.si/sponsor/wechat.jpg" alt="WeChat Pay QR code" width="220">
+<img src="https://winc.si/sponsor/wechat.jpg" alt="微信赞赏码" width="220">
 
 </details>
 
-For company or infrastructure sponsorship, write to [support@deeix.com](mailto:support@deeix.com) or [chenyme03@gmail.com](mailto:chenyme03@gmail.com).
+企业与基础设施赞助请联系 [support@deeix.com](mailto:support@deeix.com) 或 [chenyme03@gmail.com](mailto:chenyme03@gmail.com)。
 
-Windows code signing is provided by [SignPath.io](https://signpath.io), with a certificate by the [SignPath Foundation](https://signpath.org). See our [Code Signing Policy](.github/SECURITY.md#code-signing-policy).
+Windows 版本的签名由 [SignPath.io](https://signpath.io) 提供，证书由 [SignPath Foundation](https://signpath.org) 签发，详见[代码签名政策](.github/SECURITY.md#code-signing-policy)。
 
-Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.com) your name, and a message if you like.
+希望列入赞助者名单？请发邮件至 [support@deeix.com](mailto:support@deeix.com)，注明昵称，可附想说的话。
 
-## Contact
+## 联系我们
 
-- Website: [winc.si](https://winc.si)
-- Email: [support@deeix.com](mailto:support@deeix.com)
-- Telegram: [t.me/deeix_chat](https://t.me/deeix_chat)
-- Discord: [discord.gg/6jd567tUkH](https://discord.gg/6jd567tUkH)
-- QQ group: 260867503
-- X: [@DEEIX_AI](https://x.com/DEEIX_AI)
+- 网站：[winc.si](https://winc.si)
+- 邮箱：[support@deeix.com](mailto:support@deeix.com)
+- Telegram：[t.me/deeix_chat](https://t.me/deeix_chat)
+- Discord：[discord.gg/6jd567tUkH](https://discord.gg/6jd567tUkH)
+- QQ 群：260867503
+- X：[@DEEIX_AI](https://x.com/DEEIX_AI)
 
-<img src="./.github/assets/qq-group.jpg" alt="QR code for QQ group 260867503" width="200" />
+<img src="./.github/assets/qq-group.jpg" alt="QQ 群 260867503 的二维码" width="200" />
 
-## Links
+## 友情链接
 
 - [CPUI](https://github.com/DEEIX-AI/cpui)
 - [Rust](https://www.rust-lang.org)
 - [DEEIX AI](https://deeix.com)
 - [LINUX DO](https://linux.do)
 
-## License
+## 许可证
 
-winc is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Versions before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).
+winc 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权；0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。
