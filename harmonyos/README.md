@@ -1,6 +1,6 @@
 # Winc 鸿蒙 PC 适配方案
 
-**整套工作区共用桌面 UI，鸿蒙只接系统接口。** 主包 `dev.winc.cpui` 0.4.0（11）支持单窗口编辑、外部 Git、终端、SSH 工作区和外部语言服务器。HAD-W32 真机保留版本 10 的调试主包。版本 11 在独立包名下验证 LSP，两份调试构建的 `libentry.so` 机器码段相同。发行签名仍待验收。
+**整套工作区共用桌面 UI，鸿蒙只接系统接口。** 主包 `dev.winc.cpui` 0.4.0（11）支持单窗口编辑、外部 Git、终端、SSH 工作区和外部语言服务器。HAD-W32 真机已从版本 10 [覆盖升级到版本 11](acceptance/lsp.md#主包覆盖升级)。主包与完成 LSP 验收的独立调试包使用相同的 `libentry.so` 机器码段。发行签名仍待验收。
 
 [分阶段任务卡](TASKS.md) · [LSP 使用与验收](acceptance/lsp.md) · [LSP 界面对照](acceptance/lsp.html) · [Git 与 SSH 真机验收](acceptance/git-ssh.md) · [真机与 Mac 截图](acceptance/git-ssh.html) · [滑动对照八组画面](acceptance/compare.html) · [Mac 与鸿蒙实测对照](acceptance/project.md) · [文件权限与保存](acceptance/files.md) · [模拟器运行记录](acceptance/runtime.md) · [开发工具验证](acceptance/tools.md)
 

@@ -11,7 +11,14 @@
 | 本机服务 | 从交互式登录 zsh 找到 `~/.local/bin/emmylua_ls` | 为测试实例单独提供 macOS 版 `emmylua_ls` |
 | 远端服务 | 配套的 Darwin ARM64 `winc-server`，摘要前缀 `a4f1533a9ca65c50` | 匹配已安装 Winc 的同平台服务，摘要前缀 `c56a9bea6ad69a5b` |
 
-主包源码已接入桌面 LSP，未新增系统权限。为保留原有版本 10 的调试主包，版本 11 真机测试单独使用包名与调试 Profile。主包调试构建、独立包签名前后，`libentry.so` 的 `.text` 段 SHA-256 均为 `eccf451c1364ee583afe161edec3580993e5becca7a662c59c4cf02524b63876`。主包 Release 构建通过，发行签名与安装另验。
+主包源码已接入桌面 LSP，未新增系统权限。本地和 SSH 功能对照使用独立调试包，主包另验覆盖升级和启动。主包和独立调试包签名前后，`libentry.so` 的 `.text` 段 SHA-256 均为 `eccf451c1364ee583afe161edec3580993e5becca7a662c59c4cf02524b63876`。主包 Release 构建通过，发行签名与安装另验。
+
+## 主包覆盖升级
+
+在 HAD-W32 上使用 `hdc install -r` 将 `dev.winc.cpui` 从 0.4.0（10）升级到 0.4.0（11）。版本 11 使用 Winc 专用调试证书，Profile 绑定相同的设备、开发者、APP ID 和四项受限权限。安装前后 `bm dump` 中的 `appIdentifier` 相同，随证书公钥变化的 `appId` 不同。参见华为[覆盖安装的签名校验规则](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/bm-tool)和[应用标识说明](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/common-problem-of-application)。
+
+- 首次安装时间和应用 UID 未变，更新时间已变化。首次启动前，配置、会话和现有草稿的文件摘要均与升级前一致。
+- 这台设备原有配置保存了 `lsp.enabled=false`。升级保留了该值。为试用，仅将语言服务器切回自动模式并将 Lua 命令设为 `emmylua_ls`。已确认主包启动、窗口获得焦点且配置读回一致。其他设备若保存过关闭值，需要在「设置 → 模块」里恢复自动模式。
 
 ## 复测本地项目
 
@@ -60,7 +67,7 @@ Winc 按主机设置调用 `winc-remote-lua`。测试脚本只记录进程号、
 
 [重新启动](lsp.html#remote-restart)后，第 5、6 行诊断和参数提示重新出现。删掉两行测试内容并[保存](lsp.html#remote-fixed)，服务端读回两次测试结果，`main.lua` 均为 76 字节，`calc.lua` 均为 247 字节，分别通过 `cmp` 逐字节比对。再次[跳转定义](lsp.html#remote-definition)都打开 `calc.lua` 第 6 行。此次覆盖 Darwin ARM64 远端与手动恢复，未验证其他平台、自动恢复及公网时延。
 
-测试结束后移除了临时工作区、独立测试包、转发应用和测试主机记录。真机 `known_hosts` 与测试前的摘要一致。保留原有调试主包和用户工具目录中的 EmmyLua。
+测试结束后移除了临时工作区、独立测试包、转发应用和测试主机记录。真机 `known_hosts` 与测试前的摘要一致。真机用户工具目录保留了 EmmyLua。
 
 ## 回归结果
 
