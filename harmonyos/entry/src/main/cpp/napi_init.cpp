@@ -11,6 +11,8 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Winc-hmos 于 2026-12-30 修改此文件，通过 N-API 连接鸿蒙窗口、输入事件与 CPUI。
  */
 
 #include <napi/native_api.h>

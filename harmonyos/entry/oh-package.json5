@@ -4,7 +4,7 @@
   "description": "Winc 鸿蒙 PC 渲染原型",
   "main": "",
   "author": "",
-  "license": "",
+  "license": "GPL-3.0-or-later",
   "dependencies": {
     "libentry.so": "file:./src/main/cpp/types/libentry"
   }

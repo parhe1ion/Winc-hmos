@@ -181,9 +181,9 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 | `winc-ohos` | 鸿蒙原生窗口的 C 接口，只调用 `winc-app` |
 | `xtask` | 开发自动化：测试、基准、打包 |
 
-## 参与贡献
+## 向上游 Winc 贡献
 
-欢迎贡献。提交合并请求前请阅读 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，合并请求请提到 `dev` 分支。所有贡献者都要签署[贡献者许可协议](.github/CLA.md)，并遵守[行为准则](.github/CODE_OF_CONDUCT.md)。报告安全漏洞见 [SECURITY.md](.github/SECURITY.md)。
+以下流程适用于向 [上游 Winc](https://github.com/DEEIX-AI/Winc) 提交贡献。提交合并请求前请阅读 [CONTRIBUTING.md](https://github.com/DEEIX-AI/Winc/blob/dev/.github/CONTRIBUTING.md)，合并请求请提到 `dev` 分支。所有贡献者都要签署[贡献者许可协议](https://github.com/DEEIX-AI/Winc/blob/dev/.github/CLA.md)，并遵守[行为准则](https://github.com/DEEIX-AI/Winc/blob/dev/.github/CODE_OF_CONDUCT.md)。报告安全漏洞见 [SECURITY.md](https://github.com/DEEIX-AI/Winc/blob/dev/.github/SECURITY.md)。
 
 ## 赞助
 
@@ -232,3 +232,5 @@ Windows 版本的签名由 [SignPath.io](https://signpath.io) 提供，证书由
 ## 许可证
 
 winc 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权；0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。
+
+Winc-hmos 整体沿用 GPL-3.0-or-later。鸿蒙工程中保留华为版权声明的文件源自 [Apache License 2.0](harmonyos/LICENSES/Apache-2.0.txt) 授权的模板，文件头标明了适配改动。

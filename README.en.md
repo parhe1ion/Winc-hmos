@@ -181,9 +181,9 @@ The workspace is split into crates by responsibility:
 | `winc-ohos` | The native HarmonyOS window's C interface, which only calls into `winc-app` |
 | `xtask` | Development automation: tests, benchmarks, and packaging |
 
-## Contributing
+## Contributing to upstream Winc
 
-Contributions are welcome. Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md) before you open a pull request, and open it against the `dev` branch. All contributors sign the [Contributor License Agreement](.github/CLA.md) and follow the [Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
+These instructions apply to contributions to [upstream Winc](https://github.com/DEEIX-AI/Winc). Please read [CONTRIBUTING.md](https://github.com/DEEIX-AI/Winc/blob/dev/.github/CONTRIBUTING.md) before you open a pull request, and open it against the `dev` branch. All contributors sign the [Contributor License Agreement](https://github.com/DEEIX-AI/Winc/blob/dev/.github/CLA.md) and follow the [Code of Conduct](https://github.com/DEEIX-AI/Winc/blob/dev/.github/CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](https://github.com/DEEIX-AI/Winc/blob/dev/.github/SECURITY.md).
 
 ## Sponsorship
 
@@ -232,3 +232,5 @@ Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.c
 ## License
 
 winc is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Versions before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).
+
+Winc-hmos as a whole remains licensed under GPL-3.0-or-later. HarmonyOS files carrying Huawei copyright notices derive from templates under the [Apache License 2.0](harmonyos/LICENSES/Apache-2.0.txt). Their headers identify the modifications.

@@ -11,6 +11,8 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Winc-hmos 于 2026-12-29 修改此文件，加载编辑器主页面并记录窗口加载错误。
  */
 
 import { UIAbility } from '@kit.AbilityKit';
