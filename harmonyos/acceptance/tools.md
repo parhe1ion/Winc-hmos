@@ -1,6 +1,6 @@
 # OH-13、OH-14 模拟器独立工具验证
 
-版本 10 主包通过外部 Git、OpenSSH 和桌面工作区实现开发功能。当前结果见[真机和 Mac 对照](git-ssh.md)。下文仅记录独立验证包。
+版本 10 主包接入外部 Git 和 OpenSSH，版本 11 接入桌面语言服务器。当前结果见 [Git 与 SSH 验收](git-ssh.md)和 [LSP 验收](lsp.md)。下文记录早期独立测试包。
 
 2026-12-29 使用 macOS ARM64 做对照，在 MateBook Pro 2in1 模拟器（HarmonyOS 7.0、API 26、ARM64）运行独立调试包 `dev.winc.probes`。验证范围是工具进程、协议和 Winc 内核。
 

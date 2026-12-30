@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Winc · 语言服务器界面对照</title>
+<link rel="stylesheet" href="workspace-compare.css">
+</head>
+<body>
+<main>
+<header>
+ <div class="row"><div class="logo" aria-hidden="true">W</div>
+ <div><h1>语言服务器界面对照</h1><p class="info">Winc 0.4.0 · EmmyLua 0.25.1 · 鸿蒙 PC 版本 11 · 2026 年 12 月 30 日</p></div></div>
+ <span class="pass">HAD-W32 独立调试包与 Mac 版</span>
+</header>
+<nav id="groups" aria-label="测试阶段"></nav>
+<nav id="steps" aria-label="操作步骤"></nav>
+<div class="bar">
+ <h2 id="title"></h2>
+ <div class="toggle" role="group" aria-label="对照方式"><button id="pair" aria-pressed="true">并排</button><button id="slide" aria-pressed="false">滑动</button></div>
+</div>
+<p id="detail" aria-live="polite"></p>
+<div id="panes">
+ <figure id="mac">
+  <figcaption><span>macOS · Winc 0.4.0</span><small>Apple Silicon　1280 × 820</small></figcaption>
+  <a target="_blank" rel="noopener"><img alt=""></a>
+ </figure>
+ <figure id="ohos">
+  <figcaption><span>鸿蒙 PC · HAD-W32</span><small>API 26　2091 × 1394</small></figcaption>
+  <a target="_blank" rel="noopener"><img alt=""></a>
+ </figure>
+ <div id="divider" aria-hidden="true"></div>
+ <input id="slider" type="range" aria-label="调整两端截图的分隔位置" value="50" min="0" max="100">
+</div>
+<div class="pages"><button id="back">← 上一步</button><span class="progress" id="progress"></span><button id="next">下一步 →</button></div>
+<footer>
+ <p>两端使用同一份 Lua 工程。按左右方向键切换步骤，点击截图可查看原图。鸿蒙窗口保留系统标题栏，滑动对照按等宽显示。</p>
+ <div class="row"><a id="macSource" target="_blank" rel="noopener">Mac 原图</a><a id="ohosSource" target="_blank" rel="noopener">鸿蒙原图</a><a href="lsp.md">验收记录</a></div>
+</footer>
+</main>
+<script>
+
+const stages = ['本地诊断与补全','导航与重命名','SSH 工作区','断线恢复'];
+const steps = [
+ [0,'open','启动确认','按项目确认运行语言服务器','从文件树打开 main.lua。两端都提示是否允许为当前目录启动 emmylua_ls。'],
+ [0,'diagnostic','错误标记','确认启动后收到第一条诊断','编辑器第 5 行出现波浪线，文件树和状态栏都有错误计数。此时没有修改或保存文件。'],
+ [0,'problem','查看诊断','定位未定义的全局变量','按 F2，两端都定位到 main.lua 第 5 行的 missingValue，诊断代码为 undefined-global。'],
+ [0,'completion','补全列表','从另一个文件获取候选','在末行输入 calc.，候选包含 add(left, right) 和 multiply(a, b)。这两个函数定义在 calc.lua。'],
+ [0,'accepted','插入候选','选取第二项并确认','编辑器插入 calc.multiply。临时表达式用于验证候选插入和撤销，尚未保存。'],
+ [0,'undo','撤销','一次撤销回到触发补全的位置','末行恢复为 calc.，先前的内容保留。'],
+ [0,'fixed','修正并保存','清除测试输入和错误语句','删除测试输入和第 5 行后保存。两端的波浪线和错误计数都消失。'],
+ [1,'hover','悬停','核对参数和返回类型','将指针移到 calc.add，说明中 left、right 和返回值的类型都是 number。'],
+ [1,'definition','跳转定义','从调用处打开定义文件','两端都切换到 calc.lua，定位第 6 行的 M.add，保留 main.lua 标签。'],
+ [1,'rename','重命名','核对另一个文件的调用位置','把 add 重命名为 sum 后保存两个文件。main.lua 的调用更新为 calc.sum(20, 22)。'],
+ [2,'remote-open','启动确认','在 SSH 项目中使用主机级命令','工作区名称带有 SSH 标志。两端都提示启动 winc-remote-lua，远端脚本记录进程归属后执行同一版 EmmyLua。'],
+ [2,'remote-problem','查看诊断','远端返回相同的错误位置','第 5 行 missingValue 被标出，诊断来源和代码与本地相同。'],
+ [2,'remote-completion','补全列表','从 SSH 工作区查询函数','输入 calc. 后可以选取 add 和 multiply，响应来自远端的语言服务器。'],
+ [2,'remote-accepted','保留草稿','确认候选后暂不保存','保留末行 calc.multiply 和未保存标记，随后中断 SSH 连接。'],
+ [3,'remote-offline','断线','检查服务中断后的文档','SSH 连接中断，原服务退出。打开的标签和未保存的 calc.multiply 仍保留在编辑器中。'],
+ [3,'remote-restart','重新启动','连接恢复后检查诊断','重新启动语言服务器，远端新进程重新接收文档，未保存的测试行仍然可见。'],
+ [3,'remote-fixed','远端保存','清除两行测试内容并保存','远端 main.lua 保留前四行，诊断清空。两次测试在服务端读取到的文件内容相同。'],
+ [3,'remote-definition','跳转定义','恢复后再次请求定义','重新从 main.lua 跳转到 calc.lua 第 6 行，确认新服务可以处理跨文件请求。']
+];
+const base = 'images/lsp/';
+const initial = 'completion';
+</script>
+<script src="workspace-compare.js"></script>
+</body>
+</html>

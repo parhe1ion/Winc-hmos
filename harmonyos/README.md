@@ -1,8 +1,8 @@
 # Winc 鸿蒙 PC 适配方案
 
-**整套工作区共用桌面 UI，鸿蒙只接系统接口。** 主包 `dev.winc.cpui` 0.4.0（版本号 10）支持单窗口本地编辑、外部 Git、终端和 SSH 远程工作区。MateBook Pro 2in1 模拟器验证了基础编辑，HAD-W32 真机的调试包与本机 Winc 0.4.0 完成了 Git 和 SSH 对照。发行签名仍待验收。
+**整套工作区共用桌面 UI，鸿蒙只接系统接口。** 主包 `dev.winc.cpui` 0.4.0（11）支持单窗口编辑、外部 Git、终端、SSH 工作区和外部语言服务器。HAD-W32 真机保留版本 10 的调试主包。版本 11 在独立包名下验证 LSP，两份调试构建的 `libentry.so` 机器码段相同。发行签名仍待验收。
 
-[分阶段任务卡](TASKS.md) · [Git 与 SSH 真机验收](acceptance/git-ssh.md) · [真机与 Mac 截图](acceptance/git-ssh.html) · [滑动对照八组画面](acceptance/compare.html) · [Mac 与鸿蒙实测对照](acceptance/project.md) · [文件权限与保存](acceptance/files.md) · [模拟器运行记录](acceptance/runtime.md) · [开发工具验证](acceptance/tools.md)
+[分阶段任务卡](TASKS.md) · [LSP 使用与验收](acceptance/lsp.md) · [LSP 界面对照](acceptance/lsp.html) · [Git 与 SSH 真机验收](acceptance/git-ssh.md) · [真机与 Mac 截图](acceptance/git-ssh.html) · [滑动对照八组画面](acceptance/compare.html) · [Mac 与鸿蒙实测对照](acceptance/project.md) · [文件权限与保存](acceptance/files.md) · [模拟器运行记录](acceptance/runtime.md) · [开发工具验证](acceptance/tools.md)
 
 ## 架构
 
@@ -40,9 +40,18 @@ Winc 使用 CPUI 自绘。对照时先统一窗口的逻辑尺寸、缩放换算
 - [桌面 Git](../crates/winc-app/src/app/git.rs)和[远程工作区](../crates/winc-app/src/app/remote.rs)沿用现有命令、后台任务、认证对话框和服务协议。HAP 随包提供 `winc-askpass` 和 `winc-pty`。Git 与 OpenSSH 由设备提供。SSH 远程终端通过已连接的 `winc-server` 分配伪终端。鸿蒙不建 OpenSSH 控制套接字，独立的 Git 操作可能分别要求认证。
 - 文件选择器控制本地工作区、克隆位置和显式选择的密钥。权限范围及外部程序的访问边界见[文件授权](acceptance/files.md)。
 
+## 语言服务器
+
+1. 在项目所在的主机安装该平台可执行的语言服务器。可在新开的登录终端核对命令，例如 `command -v emmylua_ls` 和 `emmylua_ls --version`。HAP 不内置或下载语言服务器。
+2. 本地用「打开目录」授权项目。只打开一个文件时，Winc 不会把它的父目录交给语言服务器。SSH 项目使用远端的程序和文件路径。
+3. 在「设置 → 模块」将语言服务器设为自动或开启。旧配置中明确保存的关闭值会保留。在设置里搜索语言名称，给该语言填写命令，例如为 Lua 填写 `emmylua_ls`。也可以在全局配置的 `lsp.commands` 中添加 `"lua": "emmylua_ls"`。SSH 工作区可覆盖该主机的命令。
+4. 打开源文件，核对提示中的项目和程序后再允许启动。Winc 检查它代为打开和修改的本地文件，外部程序自身仍受系统授予它的权限约束。
+
+[语言服务器验收记录](acceptance/lsp.md)包含诊断、补全、撤销、悬停、跳转、重命名和 SSH 恢复步骤。
+
 ## 运行
 
-开发主机为 macOS ARM64，使用 Rust 1.99.1、DevEco CLI 1.3.14-alpha、HarmonyOS SDK 26.0.1。工程目标及最低兼容版本均为 API 26，支持 ARM64 2in1。以下为模拟器步骤，设备序列号以本机为准。
+开发主机为 macOS ARM64，使用 Rust 1.99.1、DevEco CLI 1.4.0-30.5、HarmonyOS SDK 26.0.1。工程目标及最低兼容版本均为 API 26，支持 ARM64 2in1。以下为模拟器步骤，设备序列号以本机为准。
 
 ```sh
 rustup target add aarch64-unknown-linux-ohos
@@ -72,7 +81,7 @@ devecocli run --device 127.0.0.1:15533
 | 快速打开、当前文件查找、项目搜索 | `Ctrl+Shift+N`、`Ctrl+F`、`Ctrl+Shift+F` | `Ctrl+P`、`Ctrl+F`、`Ctrl+Shift+F` |
 | 格式化 JSON、撤销 | `Ctrl+Alt+L`、`Ctrl+Z` | `Ctrl+Shift+I`、`Ctrl+Z` |
 
-关闭本机终端并处理未保存文件后，可按 `Ctrl+Shift+Alt+Backspace` 撤销本机授权。远程会话独立管理。LSP、插件、调试器和自动更新尚未开放。终端中 Git 的交互式提交沿用用户自己的编辑器，鸿蒙没有桌面版 `winc --wait` 入口。
+关闭本机终端并处理未保存文件后，可按 `Ctrl+Shift+Alt+Backspace` 撤销本机授权。远程会话独立管理。插件、调试器和自动更新尚未开放。终端中 Git 的交互式提交沿用用户自己的编辑器，鸿蒙没有桌面版 `winc --wait` 入口。
 
 ## 工作量判断
 
